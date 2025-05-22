@@ -9,7 +9,7 @@ import pandas as pd
 
 # change these paths to where you want to store the data
 # and the annotations
-DATA_PATH = 'C:/Users/slaats/Documents/data/ds003688'        
+DATA_PATH = '/home/users/s/slaats/scratch/ds003688/'        
 STIM_PATH = './stimuli'
 LOG_PATH = './logs'
 FIG_PATH = './figures'
