@@ -20,12 +20,14 @@ from utils import FEATURES
 
 # %% open files
 band = 'gamma'
-resultsdir = 'C:/Users/slaats/Documents/analysis/ieeg-gamma-syntax/development/'
-remove_leftcorner = True
+resultsdir = 'C:/Users/slaats/Documents/analysis/ieeg-gamma-syntax/results/'
+subjects_dir = 'C:/Users/slaats/Documents/data/ds003688/derivatives/freesurfer/subjects'
 plot_extremes = True
+bads = np.load(f'{resultsdir}/bads.npy')
+bads = np.concatenate([bads, np.array(['sub-09'])])
 
 # %% examine r-values for all participants
-feats = ['surprisal', 'entropy', 'bottomup', 'topdown', 'leftcorner']
+feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
 
 participants = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/participants.tsv', sep='\t')
 age_req = 18
@@ -39,14 +41,12 @@ suitable = participants.loc[(participants['age']>=age_req) &
                             (participants['iEEG_hemisphere']=='L') &
                             (participants['language_dominance']=='L')]
 
-if remove_leftcorner:
-    feats.remove('leftcorner')
 
 # feature matrix
 feat_dict = dict.fromkeys(FEATURES)
 
 for model,features in FEATURES.items():
-    feat_vector = np.zeros((5))
+    feat_vector = np.zeros((len(feats)))
     if 'surprisal' in features:
         feat_vector[0] = 1
     if 'entropy' in features:
@@ -55,12 +55,11 @@ for model,features in FEATURES.items():
         feat_vector[2] = 1
     if 'topdown' in features:
         feat_vector[3] = 1
-    if 'leftcorner' in features:
-        feat_vector[4] = 1
-        
+
     feat_dict[model] = feat_vector
-    
-vlim = 0.04 #max([abs(min(np.concatenate(sensor_coefs)))], max(np.concatenate(sensor_coefs)))
+
+#%% plotting settings
+vlim = 0.02 #max([abs(min(np.concatenate(sensor_coefs)))], max(np.concatenate(sensor_coefs)))
 
 cmap = plt.get_cmap('coolwarm')
 norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
@@ -70,48 +69,61 @@ sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
 lfig = plt.figure(figsize=plt.figaspect(0.2))
 laxes = [lfig.add_subplot(1,len(feats)+1,i+1, projection='3d') for i in list(range(len(feats)))]
     
+# loop
 for subject in suitable.participant_id:
+        
+    if subject in bads:
+        print(f'Subject {subject} in bads')
+            
+    ppdir = f'{resultsdir}/{subject}'
     
-    if subject == 'sub-09':
+    # surface info
+    surface_info = mne.io.read_info(f'{ppdir}/{subject}-surface-info.fif')
+    # dataframe to aggregate the values
+    # load one of the R-values to obtain number of sensors
+    try: 
+        tmp = np.load(f'{ppdir}/{subject}-{band}-main_null-R.npy')
+    except FileNotFoundError:
+        print(f'{subject}: main_null in {band} band does not exist')
         continue
     
-    trf_files = [f for f in os.listdir(resultsdir) if f.startswith(f'{subject}-TRF-{band}')]
-    r_files = [f for f in os.listdir(resultsdir) if f.startswith(f'{subject}-R-{band}')]
+    nsensors = tmp.shape[0]
+    del tmp
     
-    if (len(trf_files) != 32) or (len(r_files) != 32):
-        print(f'{subject} has not finished. Please wait.')    
-        continue
+    all_rvals = np.zeros((nsensors, len(FEATURES.keys()), len(FEATURES['main_distributional_topdown_bottomup'])), dtype='object')
     
-    fname = f'{resultsdir}/{trf_files[-1]}'
-    with open(fname, 'rb') as f:
-        TRF_model = pickle.load(f)
+    for i,(model,features) in enumerate(FEATURES.items()):
+    
+        fname = f'{ppdir}/{subject}-{band}-{model}-TRF.pkl'
+        try:
+            with open(fname, 'rb') as f:
+                TRF_model = pickle.load(f)
+        except FileNotFoundError:
+            print(f'{subject}: {model} in {band} band does not exist')
+            continue
             
-        #TRF_model.plot_all()
+            #TRF_model.plot_all()
+                
+        rfname = f'{ppdir}/{subject}-{band}-{model}-R.npy'
+        R_model = np.load(rfname)
             
-    rfname = f'{resultsdir}/{r_files[-1]}'
-    with open(rfname, 'rb') as f:
-        R_model = pickle.load(f)
+        rvals = R_model.copy()
+        all_rvals[:,i,2] = rvals
+        all_rvals[:,i,1] = [model]*nsensors
         
-
-       #fig,ax=plt.subplots(ncols=2, figsize=(6,4))   
-       # plt.suptitle(file.split('-')[-1][:-4])
-        
-       # ax[0].hist(R_model)
-        
-     #   try:
-      #      mne.viz.plot_topomap(R_model, TRF_model.info, extrapolate='local',axes=ax[1], vlim=(-0.3, 0.3))
-          
-       # except ValueError:
-        #    print(rfile[0:6])
-         #   continue
-        
-    # let's take the 10% best performing sensors in the maximum model
-    single_subject_sensitive_sensors = np.where(R_model >= np.percentile(R_model, 90))[0]
+        all_rvals[:,i,0] = [subject]*nsensors
     
-    # Plot where these are
-    dig = np.asarray(TRF_model.info['dig'])[single_subject_sensitive_sensors]
-    pos = np.array([d['r'] for d in dig if d['kind'] == mne.io.constants.FIFF.FIFFV_POINT_EEG])  # Extract XYZ positions
-    
+        all_rvals[:,i,3:] = [feat_dict[model]]*nsensors
+        
+     
+        
+        # let's take the 10% best performing sensors in the maximum model
+        single_subject_sensitive_sensors = np.where(R_model >= np.percentile(R_model, 90))[0]
+        
+        # Plot where these are
+        dig = np.asarray(TRF_model.info['dig'])[single_subject_sensitive_sensors]
+        pos = np.array([d['r'] for d in dig if d['kind'] == mne.io.constants.FIFF.FIFFV_POINT_EEG])  # Extract XYZ positions
+        
     # Plot electrode locations with different colors
     #figr = plt.figure()
     #ax = figr.add_subplot(111, projection='3d')
@@ -154,36 +166,13 @@ for subject in suitable.participant_id:
     #  let's repeat this for all electrodes
     dig = np.asarray(TRF_model.info['dig'])
     pos = np.array([d['r'] for d in dig if d['kind'] == mne.io.constants.FIFF.FIFFV_POINT_EEG])  # Extract XYZ positions
-        
-    # aggregate the values
-    all_rvals = np.zeros((len(pos), len(FEATURES.keys()), len(FEATURES['main_distributional_syntax'])), dtype='object')
-    
-    # loop over the models
-    for i,rfile in enumerate(r_files):
-                
-        rfname = f'{resultsdir}/{rfile}'
-        with open(rfname, 'rb') as f:
-            R_model = pickle.load(f)
-        
-        model = rfile.split('-')[-1][:-4]
-        rvals = R_model.copy()
-        all_rvals[:,i,2] = rvals
-        all_rvals[:,i,1] = [model]*len(pos)
-        
-        all_rvals[:,i,0] = [subject]*len(pos)
-    
-        all_rvals[:,i,3:] = [feat_dict[model]]*len(pos)
-        
+            
     # linear model
     sensor_coefs = []
     
-    for sensor in list(range(len(pos))):
-        rvals_df = pd.DataFrame(data=all_rvals[sensor,:,:], columns=['subject', 'model', 'rvalue', 'surprisal', 'entropy', 'bottomup', 'topdown', 'leftcorner'])
-        
-        if remove_leftcorner:
-            rvals_df = rvals_df.loc[rvals_df['leftcorner'] == 0]
-            feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
-        
+    for sensor in list(range(nsensors)):
+        rvals_df = pd.DataFrame(data=all_rvals[sensor,:,:], columns=['subject', 'model', 'rvalue', 'surprisal', 'entropy', 'bottomup', 'topdown'])
+                
         reg = linear_model.LinearRegression()
         reg.fit(rvals_df[feats], rvals_df['rvalue'])
         sensor_coefs.append(reg.coef_)
@@ -191,6 +180,8 @@ for subject in suitable.participant_id:
     # now we convert to an array and plot the coefficients for each feature
     sensor_array = np.vstack(sensor_coefs)   
     fig = plt.figure(figsize=plt.figaspect(1/len(feats)))
+    
+    surfig,surfax = plt.subplots(figsize=(12,4), ncols=4)
     
     for i,feature in enumerate(feats):
         
@@ -202,6 +193,26 @@ for subject in suitable.participant_id:
         # Plot electrode locations with different colors
         ax = fig.add_subplot(1,len(feats)+1,i+1, projection='3d')
         ax.scatter(pos[:, 0], pos[:, 1], pos[:, 2], c=colors, s=30, zorder=0, alpha=1)
+        
+        # plot electrodes in source space
+        identity_trans = mne.transforms.Transform('head', 'mri')
+        
+        #tmpfig = mne.viz.plot_source_estimates
+        
+        tmpfig = mne.viz.plot_alignment(surface_info, 
+                                     trans=identity_trans,
+                                    subject=subject,
+                                    subjects_dir=subjects_dir,
+                                    surfaces=['white'],
+                                    coord_frame='mri',
+                                    sensor_colors=colors)
+        mne.viz.set_3d_view(tmpfig, 180, 90, distance=.4)
+        
+        xy, im = mne.viz.snapshot_brain_montage(tmpfig, surface_info)  
+                
+        surfax[i].imshow(im)
+        surfax[i].set_axis_off()
+        surfax[i].set_facecolor('white')
         
         # option here: plot only 10% highest- and 10% lowest coefficients
         # constrain POS by np.where
@@ -229,15 +240,19 @@ for subject in suitable.participant_id:
     fig.colorbar(sm,label='Coef',cax=ax)
     fig.suptitle(f'{subject}')
     
-    if remove_leftcorner:
-        fig.savefig(f'{resultsdir}/{subject}-{band}-maineffects-electrodes-nolc.svg')
-    else: 
-        fig.savefig(f'{resultsdir}/{subject}-{band}-maineffects-electrodes.svg')
+    fig.savefig(f'{resultsdir}/{subject}/{subject}-{band}-maineffects-electrodes.svg')
     
 ax = lfig.add_subplot(1,len(feats)+1, i+2, aspect=200)
 lfig.colorbar(sm,label='Coef',cax=ax)
-if remove_leftcorner:
-    lfig.savefig(f'{resultsdir}allsubs-{band}-maineffects-electrodes-nolc.svg')
-else:
-    lfig.savefig(f'{resultsdir}allsubs-{band}-maineffects-electrodes.svg')
+lfig.show()
+lfig.savefig(f'{resultsdir}/allsubs-{band}-maineffects-electrodes.svg')
 
+# %% test source space plot
+info = TRF_model.info
+
+fig = mne.viz.plot_alignment(info,
+                     subject=subject,
+                     subjects_dir = subjects_dir,
+                     surfaces=['pial'],
+                     coord_frame='head',
+                     sensor_colors=colors)

@@ -12,7 +12,7 @@ import pickle
 from scipy.stats import mode
 import scipy
 from sklearn.preprocessing import minmax_scale
-from sklearn.metrics import mean_squared_error, mean_absolute_error
+from sklearn.metrics import mean_squared_error, mean_absolute_error, root_mean_squared_error
 import matplotlib.pyplot as plt
 import seaborn as sns
 
@@ -25,7 +25,7 @@ from mne.time_frequency import EpochsTFR
 import nibabel as nib
 
 # local modules
-from utils import lag_span, lag_matrix
+from utils import lag_span, lag_matrix, FEATURES
 from ieeg import TRF
 
 # BIDS
@@ -41,40 +41,6 @@ from mne_bids import (
     get_anat_landmarks
 )
 
-# %% feature dict
-FEATURES = {"main_null":["envelope","onset","wf"],
-            "main_surprisal":["envelope","onset","wf","surprisal"],
-            "main_entropy":["envelope","onset","wf","entropy"],
-            "main_distributional":["envelope","onset","wf","surprisal","entropy"],
-            "main_topdown":["envelope","onset","wf","topdown"],
-            "main_bottomup":["envelope","onset","wf","bottomup"],
-            "main_leftcorner":["envelope","onset","wf","leftcorner"],
-            "main_topdown_bottomup":["envelope","onset","wf","bottomup","topdown"],
-            "main_topdown_leftcorner":["envelope","onset","wf","topdown","leftcorner"],
-            "main_bottomup_leftcorner":["envelope","onset","wf","bottomup","leftcorner"],
-            "main_syntax":["envelope","onset","wf","bottomup","topdown","leftcorner"],
-            "main_surprisal_topdown":["envelope","onset","wf","surprisal","topdown"],
-            "main_surprisal_bottomup":["envelope","onset","wf","surprisal","bottomup"],
-            "main_surprisal_leftcorner":["envelope","onset","wf","surprisal","leftcorner"],
-            "main_surprisal_topdown_bottomup":["envelope","onset","wf","surprisal","bottomup","topdown"],
-            "main_surprisal_topdown_leftcorner":["envelope","onset","wf","surprisal","topdown","leftcorner"],
-            "main_surprisal_bottomup_leftcorner":["envelope","onset","wf","surprisal","bottomup","leftcorner"],
-            "main_surprisal_syntax":["envelope","onset","wf","surprisal","bottomup","topdown","leftcorner"],
-            "main_entropy_topdown":["envelope","onset","wf","entropy","topdown"],
-            "main_entropy_bottomup":["envelope","onset","wf","entropy","bottomup"],
-            "main_entropy_leftcorner":["envelope","onset","wf","entropy","leftcorner"],
-            "main_entropy_topdown_bottomup":["envelope","onset","wf","entropy","bottomup","topdown"],
-            "main_entropy_topdown_leftcorner":["envelope","onset","wf","entropy","topdown","leftcorner"],
-            "main_entropy_bottomup_leftcorner":["envelope","onset","wf","entropy","bottomup","leftcorner"],
-            "main_entropy_syntax":["envelope","onset","wf","entropy","bottomup","topdown","leftcorner"],
-            "main_distributional_topdown":["envelope","onset","wf","surprisal","entropy","topdown"],
-            "main_distributional_bottomup":["envelope","onset","wf","surprisal","entropy","bottomup"],
-            "main_distributional_leftcorner":["envelope","onset","wf","surprisal","entropy","leftcorner"],
-            "main_distributional_topdown_bottomup":["envelope","onset","wf","surprisal","entropy","bottomup","topdown"],
-            "main_distributional_topdown_leftcorner":["envelope","onset","wf","surprisal","entropy","topdown","leftcorner"],
-            "main_distributional_bottomup_leftcorner":["envelope","onset","wf","surprisal","entropy","bottomup","leftcorner"],
-            "main_distributional_syntax":["envelope","onset","wf","surprisal","entropy","bottomup","topdown","leftcorner"],
-}
 
 # %% suitable participants
 participants = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/participants.tsv', sep='\t')
@@ -118,15 +84,15 @@ lexfeat[['bottomup', 'topdown', 'leftcorner']] = syntfeat[['bottomup', 'topdown'
 fit_intercept = True #changed from True
 include_nan = False
 #info = raw.info
-alpha = np.logspace(0,15, num=50, base=2) # 0, 15, 100, 2
-band = 'hilbert-gamma'
+alpha = np.logspace(0,18, num=50, base=2) # 0, 15, 100, 2
+band = 'delta'
 sensitive_sensors = False
 sensor_alpha = False
 metric = 'MAE'
 enable_plotting = True
 
 # %% for debugging purposes
-subject = 'sub-05'
+subject = 'sub-03'
 model = 'main_null'
 features = FEATURES[model]
 
@@ -267,8 +233,11 @@ for subject in suitable['participant_id'].values:
                 if ft in ['envelope', 'onset']:
                     continue
                 
+                # zscore the values
+                #vals = feats[ft].values
+                vals = scipy.stats.zscore(feats[ft].values)
+                
                 # demean the values
-                vals = feats[ft].values
                 #vals = vals - np.mean(vals, keepdims=True)
                 
                 tmp_ft = np.zeros((N))
@@ -276,11 +245,10 @@ for subject in suitable['participant_id'].values:
                 
                 # temporal smoother
                 # for regularization together with speech envelope
-                
                 tmp_ft = np.apply_along_axis(np.convolve, 0, tmp_ft, win, 'same')
                 
                 # now we scale just like the envelope
-                tmp_ft = minmax_scale(tmp_ft) #tmp_ft - np.mean(/ np.std(tmp_ft, keepdims=True)
+                #tmp_ft = minmax_scale(tmp_ft) #tmp_ft - np.mean(/ np.std(tmp_ft, keepdims=True)
                 
                 #plt.plot(tmp_ft)
                 lexical[ft].append(tmp_ft)
@@ -311,6 +279,11 @@ for subject in suitable['participant_id'].values:
         all_rvals = []  
         all_mse = []
         all_mae = []
+        all_rme = []
+        
+        # tmp
+        half_epochs = list(epochs.copy())
+        half_lexical = lexical.copy()
         
         for i, test_epoch in enumerate(half_epochs):        
             # set up lists for training and testing data
@@ -328,16 +301,16 @@ for subject in suitable['participant_id'].values:
                 
                 # optional: apply temporal smoothing
                 # optional: z-score / scale
-                #y = np.squeeze((train_epoch-np.mean(train_epoch,axis=1,keepdims=True))/np.std(train_epoch,axis=1,keepdims=True)).T
+                y = scipy.stats.zscore(train_epoch, axis=1).T
                 
                 # subtract mean only
-                y = np.squeeze(train_epoch-np.mean(train_epoch,axis=1,keepdims=True)).T
+                #y = np.squeeze(train_epoch-np.mean(train_epoch,axis=1,keepdims=True)).T
                 
                 # do nothing
                 #y = train_epoch.T
                 
                 # min max scaling (between 0 and 1)
-                y = minmax_scale(y) 
+                y = minmax_scale(y,feature_range=(-1,1)) 
                 
                 # set up lag matrix
                 epoch_ft = np.vstack([pred[j] for pred in half_lexical.values()]).T
@@ -375,16 +348,31 @@ for subject in suitable['participant_id'].values:
                                  for a in range(len(alpha))])  # shape: alphas, channels
             mse = np.asarray([mean_squared_error(ytest, yhat[a,:,:], multioutput='raw_values') for a in range(len(alpha))]) # squared error
             mae = np.asarray([mean_absolute_error(ytest, yhat[a,:,:], multioutput='raw_values') for a in range(len(alpha))]) # absolute error
+            rme = np.asarray([root_mean_squared_error(ytest, yhat[a,:,:], multioutput='raw_values') for a in range(len(alpha))]) 
             
             all_betas.append(betas)
             all_rvals.append(scores)
             all_mse.append(mse)
             all_mae.append(mae)
+            all_rme.append(rme)
             
         # combine the scores to pick the best alpha
         scores = np.asarray(all_rvals)
         mses = np.asarray(all_mse)
         maes = np.asarray(all_mae)
+        rmes = np.asarray(all_rme)
+        
+# %%
+mscores = scores.mean(axis=-1).T
+mmses = mses.mean(axis=-1).T
+mmaes = maes.mean(axis=-1).T
+mrmes = rmes.mean(axis=-1).T
+
+fig,ax=plt.subplots();ax.plot(alpha,mscores);ax.set_xscale('log')
+fig,ax=plt.subplots();ax.plot(alpha,mmses);ax.set_xscale('log')
+fig,ax=plt.subplots();ax.plot(alpha,mmaes);ax.set_xscale('log')
+fig,ax=plt.subplots();ax.plot(alpha,mrmes);ax.set_xscale('log')
+
         
 # %%
 band = 'hilbert-gamma'
@@ -550,6 +538,7 @@ with open(f'C:/Users/slaats/Documents/analysis/ieeg-gamma-syntax/alpha-{band}-{m
             mscores = scores.mean(axis=-1).T
             mmses = mses.mean(axis=-1).T
             mmaes = maes.mean(axis=-1).T
+            mrmes = rmes.mean(axis=-1).T
             
             for alphamethod in ['difference', 'weighted', 'R2', 'R2-mean', 'MAE', 
                                 'MAE-mean',

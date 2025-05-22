@@ -43,23 +43,36 @@ from mne_bids import (
 
 # %% suitable participants
 participants = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/participants.tsv', sep='\t')
-age_req = 18
-hand = 'R'
+age_req = 16
+#hand = 'R'
 hemi = 'L'
 lang_dom = 'L'
 
 # note: subject 9 task is run 2
 suitable = participants.loc[(participants['age']>=age_req) &
-                            (participants['handedness']==hand) &
+                           
                             (participants['iEEG_hemisphere']=='L') &
-                            (participants['language_dominance']=='L')]
+                            (participants['language_dominance']=='L')] #  (participants['handedness']==hand) &
 
 # %% find their structural MRIs and write all of this to a file
-with open('C:/Users/slaats/Documents/data/ds003688/pplist.txt', 'w') as f:
+with open('C:/Users/slaats/Documents/data/ds003688/pplist-expanded.txt', 'w') as f:
     for pp in suitable.iterrows():
         ppid = pp[1]["participant_id"]
         mri = f'/srv/beegfs/scratch/users/s/slaats/ds003688/{ppid}/ses-mri3t/anat/{ppid}-01_ses-mri3t_run1_T1w.nii.gz'        
         f.write(f'{ppid}\t{mri}\n')  
+
+# %% difference
+with open('C:/Users/slaats/Documents/data/ds003688/pplist-diff.txt', 'w') as f:
+    for pp in suitable.iterrows():
+        if pp[1]['age'] < 18 or pp[1]['handedness'] == 'L':
+            # new pp, write this one
+            ppid = pp[1]["participant_id"]
+            mri = f'/srv/beegfs/scratch/users/s/slaats/ds003688/{ppid}/ses-mri3t/anat/{ppid}-01_ses-mri3t_run1_T1w.nii.gz'        
+            f.write(f'{ppid}\t{mri}\n')
+        else:
+            print('we have this one already, continuing')
+            continue
+    
 
 # %% download the data, bids settings
 dataset = 'ds003688'
@@ -81,6 +94,11 @@ bids_paths = find_matching_paths(bids_root, datatypes=datatype,
 savedir = 'C:/Users/slaats/Documents/analysis/ieeg-gamma-syntax/preprocessed'
 for subject in suitable['participant_id'].values:
     
+    if os.path.isfile(f'{savedir}/{subject}-filtering-log.txt'):
+        print('subject exists, moving on')
+        # participant exists, no need
+        continue
+    
     with open(f'{savedir}/{subject}-filtering-log.txt', "w") as logfile:
     
         if subject == 'sub-09':
@@ -91,6 +109,8 @@ for subject in suitable['participant_id'].values:
             run = '2'
         else:
             run = '1'
+            
+        logfile.write(f'Subject {subject} is a new subject, younger than 18 years and/or left handed')
             
         # first we check if the acq_time is valid - sometimes it is set to 1900 
         # or even 1894 and the program doesn't run

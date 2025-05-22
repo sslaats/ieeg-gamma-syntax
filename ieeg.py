@@ -10,7 +10,6 @@ import matplotlib.pyplot as plt
 from statistics import mode
 from sklearn.model_selection import KFold
 import mne
-from mne.beamformer import apply_lcmv_epochs
 
 class TRF(object):
     "A quick wrapper class to use TRF as Evoked mne data"
@@ -211,3 +210,29 @@ def crossval(xlist, ylist, lags, fs, alpha, features, info,
     
     print("Returning the best alpha, r-values, and highest alpha per fold.")
     return best_alpha, scores, peaks
+
+def see_label(label, atlas='HCPMMP1', 
+                 subjects_dir='C:/Users/slaats/Documents/data/ds003688/derivatives/freesurfer/subjects'):
+    labels = mne.read_labels_from_annot(
+        "fsaverage", atlas, "lh", subjects_dir=subjects_dir
+    )
+    
+    brain = mne.viz.Brain(
+        "fsaverage",
+        "lh",
+        "inflated",
+        subjects_dir=subjects_dir,
+        cortex="low_contrast",
+        background="white",
+        size=(800, 600),
+    )
+    brain.add_annotation(atlas)
+    
+    if type(label) == str:
+        aud_label = [l for l in labels if l.name == label][0]
+        brain.add_label(aud_label, borders=False)
+        
+    elif type(label) == list:
+        for lab in label:      
+            aud_label = [l for l in labels if l.name == lab][0]
+            brain.add_label(aud_label, borders=False)
