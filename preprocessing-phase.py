@@ -49,7 +49,7 @@ for subject in SUBJECTS:
         if subject == 'sub-09':
             run = '2'
             logfile.write('subject not analyzed')
-            continue # this participant is problematic
+          #  continue # this participant is problematic
         elif subject in ['sub-54', 'sub-57']:
             run = '2'
         else:
@@ -70,7 +70,7 @@ for subject in SUBJECTS:
             else:
                 # it has already been corrected
                 print(scan_type['acq_time'])
-                continue
+                #continue
             
         # % BIDS settings 
         bids_path = BIDSPath(root=DATA_PATH, session='iemu', task=task, suffix=suffix,
@@ -127,7 +127,7 @@ for subject in SUBJECTS:
         # Define frequencies for high-gamma range (70-150 Hz)
         if raw.info['sfreq'] < 512:
             logfile.write(f"Sampling rate currently incompatible ({raw.info['sfreq']})\n")
-            continue
+           # continue
     
         else:
             if raw.info['sfreq'] > 512:

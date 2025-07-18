@@ -176,3 +176,34 @@ def signal_envelope(signal, sfreq, cutoff=20., comp_factor=1./3, resample=512):
             
     # scale the output
     return minmax_scale(env)
+
+def complex_correlation(true_phase, y_pred_sin, y_pred_cos):
+    """
+    Computes the squared complex correlation (R²) between predicted and true phase
+    across multiple sensors.
+ 
+    Parameters:
+    -----------
+    true_phase : ndarray, shape (n_times, n_sensors)
+        Ground truth phase (in radians) per sensor.
+    y_pred_sin : ndarray, shape (n_times, n_sensors)
+        Predicted sin(phase) per sensor.
+    y_pred_cos : ndarray, shape (n_times, n_sensors)
+        Predicted cos(phase) per sensor.
+ 
+    Returns:
+    --------
+    r2_complex : ndarray, shape (n_sensors,)
+        Complex R² values for each sensor (between 0 and 1).
+    """
+    # True unit vectors: shape (n_times, n_sensors)
+    z_true = np.exp(1j * true_phase)
+ 
+    # Predicted vectors: shape (n_times, n_sensors)
+    z_pred = y_pred_cos + 1j * y_pred_sin
+ 
+    # Elementwise complex dot product, mean over time
+    r_complex = np.mean(np.conj(z_true) * z_pred, axis=0)
+ 
+    # Return squared magnitude (R² analogue)
+    return np.abs(r_complex) ** 2

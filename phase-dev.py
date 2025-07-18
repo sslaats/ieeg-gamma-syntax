@@ -137,7 +137,7 @@ feature_df = pd.read_csv(f'{STIM_PATH}/feature_timecourses.csv')
 # trf settings
 fit_intercept = True 
 include_nan = False
-alpha = np.logspace(-20,40, num=50, base=2)
+alpha = np.logspace(-2,40, num=50, base=2)
 bands = ['gamma', 'delta', 'theta']
 
 # script settings
@@ -297,7 +297,7 @@ max_idx = [max_idx[i,:][max_idx[i,:] != 0] for i in list(range(max_idx.shape[0])
 medians = [np.median(max_idx[i]) for i in list(range(len(max_idx)))]
 modes = [mode(max_idx[i])[0] for i in list(range(len(max_idx)))]
 
-alphaindex = int(np.round(np.median(modes)))    
+alphaindex = int(np.round(np.median(medians)))    
 
 best_alpha = alpha[alphaindex]
 #logfile.write(f'Chosen alpha: {np.round(best_alpha, 4)}\n')

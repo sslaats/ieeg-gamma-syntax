@@ -7,9 +7,18 @@ Created on Thu Oct 17 13:49:35 2024
 import os
 import numpy as np
 import matplotlib.pyplot as plt
-from statistics import mode
-from sklearn.model_selection import KFold
 import mne
+import pickle 
+
+# specific modules
+from mne.label import label_sign_flip
+from mne.source_estimate import _pca_flip
+from joblib import Memory, Parallel, delayed
+import tqdm
+
+from ieegTRFs.config import *
+
+memory = Memory(location=".joblib_cache", verbose=0)
 
 class TRF(object):
     """
@@ -108,3 +117,186 @@ def see_label(label, atlas='HCPMMP1',
         for lab in label:      
             aud_label = [l for l in labels if l.name == lab][0]
             brain.add_label(aud_label, borders=False)
+            
+@memory.cache
+def load_surface_info(subject):
+    return mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif')
+
+@memory.cache
+def load_source_space(subject):
+    return mne.read_source_spaces(f'{subjects_dir}/{subject}/ico6-src.fif', verbose=False)
+
+@memory.cache
+def load_trans(subject):
+    return mne.read_trans(f'{DATA_PATH}/derivatives/preprocessed/{subject}-trans.fif')
+            
+def load_rvals(subject, band, model, is_random=False, is_reversed=False):
+    model = f'{model}_REV' if is_reversed else model
+    suffix = f'{model}_random' if is_random else model
+    
+    if is_random:
+        fname = f'{RES_PATH}/{subject}/{subject}-{band}-{suffix}-R2-R2.pkl'
+        if not os.path.exists(fname):
+            print(f'{subject}: {suffix} in {band} band does not exist')
+            return None
+        with open(fname, 'rb') as f:
+            rvals = pickle.load(f)
+        return rvals
+        
+    else:
+        fname = f'{RES_PATH}/{subject}/{subject}-{band}-{suffix}-R2-R2.npy'
+        if not os.path.exists(fname):
+            print(f'{subject}: {suffix} in {band} band does not exist')
+            return None
+        return np.load(fname)    
+
+def load_trf(subject, band, model, is_random=False, is_reversed=False):
+    
+    model = f'{model}_REV' if is_reversed else model
+    suffix = f'{model}_random' if is_random else model
+    
+    fname = f'{RES_PATH}/{subject}/{subject}-{band}-{suffix}-R2-TRF'
+    
+    with open(f'{fname}.pkl', 'rb') as f:
+        TRF_model = pickle.load(f)
+        
+    return TRF_model
+
+def _label_rvals(subject, rvals, lbl, surface_info, src, trans, morph, src_to,
+                 mode=None, take=None):
+    """
+    Extracts r-values for a given label
+    """
+    evokedvals = mne.EvokedArray(data=np.expand_dims(rvals, 1), tmin=0.0, info=surface_info)
+    stc = mne.stc_near_sensors(evokedvals, trans, subject, subjects_dir=subjects_dir, src=src, verbose=False)
+    stc = morph.apply(stc)
+    ltc = mne.extract_label_time_course(stc, lbl, src=src_to, mode=mode, allow_empty=True, verbose=False)
+
+    if mode is None:
+        maxvals = [
+            np.nan if not np.any(lt != 0) else np.mean(lt[lt != 0]) if take == 'mean' else np.max(lt[lt != 0])
+            for lt in ltc
+        ]
+        return maxvals
+    
+    return ltc
+    
+def extract_label_rvals(subject, band, model, lbl, surface_info, src, trans, morph, 
+                          src_to, mode, take=None,
+                          is_random=False):
+    """
+    extract rvalue for given label
+    """
+
+    rvals = load_rvals(subject, band, model, is_random)
+    
+    if rvals is None:
+        return None
+
+    if is_random:
+        ltcs = Parallel(n_jobs=12, prefer='threads')(delayed(_label_rvals)(
+            subject, rval, lbl, surface_info, src, trans, morph, src_to,
+            mode, take)
+            for rval in tqdm.tqdm(rvals))
+        return ltcs
+    
+    else:
+        ltc = _label_rvals(subject, rvals, lbl, surface_info, src, trans,
+                           morph, src_to, mode, take)    
+        return ltc
+    
+def _label_trf(subject, coef, lbl, surface_info, src, trans,
+                   morph, src_to, mode, take):
+    """
+    extract trf for a given label
+    
+    coef: mne.EvokedArray()
+    """    
+    # map into source space
+    stc = mne.stc_near_sensors(coef,
+                               trans,
+                               subject,
+                               subjects_dir=subjects_dir,
+                               src=src,
+                               verbose=False)
+    
+    # morph to fsaverage
+    stc = morph.apply(stc)
+    
+    # get label time-course
+    data = mne.extract_label_time_course(stc, lbl, 
+                                        src=src_to,
+                                        mode=mode,
+                                        allow_empty=True,
+                                        verbose=False)[0]
+    
+    if mode == None:
+        flip = label_sign_flip(lbl, src_to)
+             
+        # remove all the zeros
+        zeroidx = []
+        for vertex in range(data.shape[0]):
+            if all(data[vertex,:]) == 0: # all zeros
+                zeroidx.append(vertex)
+        
+        if len(zeroidx) == data.shape[0]:
+            raise ValueError(f'No data in label {lbl.name} for subject {subject}') # pp had no sensors in label
+        
+        if len(zeroidx) > 0:
+            data = np.delete(data, np.array(zeroidx),axis=0)
+            flip = np.delete(flip, np.array(zeroidx),axis=0)
+        
+        # PCA
+        tc = _pca_flip(flip, data)
+        return tc
+             
+    else:
+        return data
+    
+def _random_trf(subject, coef, lbl, surface_info, src, trans,
+                   morph, src_to, mode, take, feature_index, tmin):
+    """
+    little wrapper for _label_trf that accepts a np array and transforms it to an Evoked
+    before applying _label_trf extraction
+    """
+    ft = mne.EvokedArray(data=coef[:,feature_index-2,:].T, tmin=tmin, info=surface_info)
+    return _label_trf(subject, ft, lbl, surface_info, src, trans,
+                    morph, src_to, mode, take)
+                
+def extract_label_trf(subject, band, model, lbl, 
+                      surface_info, src, trans, morph, src_to, 
+                      mode, take, features, tmin=-0.1, is_random=False):
+    """
+    extracts the trf for a given label/subject/band
+    """
+    if features == None:
+        raise ValueError('Supply features. Cannot extract label TRF without features')
+    
+    label_trfs = dict.fromkeys(features)
+    TRF_model = load_trf(subject, band, model, is_random)
+                    
+    if is_random:
+        print('Extracting random TRFs, this may take a while...')
+        for ix,feature in enumerate(features):
+            
+            random_trfs = Parallel(n_jobs=12, prefer='threads')(
+                delayed(_random_trf)(
+                    subject, coef, lbl, surface_info, src, trans,
+                    morph, src_to, mode, take, ix, tmin)
+                for coef in tqdm.tqdm(TRF_model))
+            
+            label_trfs[feature] = random_trfs
+            
+    else:
+        for idx, feature in enumerate(features):
+            # get the individual time course
+            trf = _label_trf(subject, TRF_model[feature], lbl, surface_info,
+                             src, trans, morph, src_to, mode,
+                             take)
+            label_trfs[feature] = trf
+        
+    return label_trfs    
+            
+            
+     
+    

@@ -202,3 +202,134 @@ fig.savefig(f'{FIG_PATH}/features_zscored.svg')
 # %% z-score the features and save
 lexical_df.update(lexical_df[features].apply(stats.zscore))
 lexical_df.to_csv(f'{STIM_PATH}/feature_timecourses_zscored.csv')
+
+# %% create split features
+
+# load the features
+lexfeat = pd.read_csv(f'{STIM_PATH}/lexicalfeatures.csv')
+syntfeat = pd.read_csv(f'{STIM_PATH}/syntacticfeatures.csv')
+lexfeat[['bottomup', 'topdown', 'leftcorner']] = syntfeat[['bottomup', 'topdown', 'leftcorner']]
+del syntfeat
+
+# collect feature names
+# for later processing of the spikes
+fnames = []
+
+# where is the row
+for sfeat in ['bottomup', 'topdown']:
+
+    for feature in ['surprisal', 'entropy']:
+        
+        # find the median
+        median = np.percentile(lexfeat[feature], q=50)
+        print(f'{feature} median = {median}')
+        
+        median_row = lexfeat.loc[ (lexfeat[feature] == median) ].index[0]
+        print(f'row = {median_row}')
+        
+        high_idx = np.where(lexfeat[feature] > median)
+        low_idx = np.where(lexfeat[feature] < median)
+        
+        lexfeat[f'{sfeat}_high_{feature}'] = np.zeros((len(lexfeat)))
+        lexfeat.loc[high_idx[0], f'{sfeat}_high_{feature}'] = lexfeat.loc[high_idx[0], sfeat]
+        fnames.append(f'{sfeat}_high_{feature}')
+        
+        lexfeat[f'{sfeat}_low_{feature}'] = np.zeros((len(lexfeat)))
+        lexfeat.loc[low_idx[0], f'{sfeat}_low_{feature}'] = lexfeat.loc[low_idx[0], sfeat]
+        fnames.append(f'{sfeat}_low_{feature}')
+        
+    # also generate random indices for comparison
+    # do this 1000 times
+    presence_matrix = []
+    
+    for i in range(1000):
+    
+        ix = list(lexfeat.index.copy())
+        mask = np.zeros(len(ix))
+        
+        # the median is not in the actual splits
+        # so we remove it here too
+        ix.remove(median_row)
+        
+        # random choice
+        hrnd_idx = np.random.choice(ix, size=int(len(ix)/2), replace=False)
+        hrnd_idx.sort()
+        
+        mask[hrnd_idx] = 1
+        presence_matrix.append(mask)
+        
+        # take the difference between the chosen & full set of indices
+        lrnd_idx = np.asarray(list(set(ix).difference(set(hrnd_idx))))
+        lrnd_idx.sort()
+        
+        # add them to the dataframe
+        lexfeat[f'{sfeat}_high_random_{i}'] = np.zeros((len(lexfeat)))
+        lexfeat.loc[hrnd_idx, f'{sfeat}_high_random_{i}'] = lexfeat.loc[hrnd_idx, sfeat]
+        
+        lexfeat[f'{sfeat}_low_random_{i}'] = np.zeros((len(lexfeat)))
+        lexfeat.loc[lrnd_idx, f'{sfeat}_low_random_{i}'] = lexfeat.loc[lrnd_idx, sfeat]
+        fnames.append(f'{sfeat}_high_random_{i}')
+        fnames.append(f'{sfeat}_low_random_{i}')
+        
+# %% visualize the splits 
+presence_matrix = np.array(presence_matrix)  # Shape: (1000, 441)
+
+# Visualization
+plt.figure(figsize=(12, 6))
+plt.imshow(presence_matrix[:100,:], aspect='auto', cmap='gray_r', interpolation='none')
+plt.xlabel('Index')
+plt.ylabel('Permutation #')
+plt.title('Index Inclusion Across 100 Random Splits (White = Selected)')
+plt.colorbar(label='Included (1) / Not (0)')
+plt.tight_layout()
+plt.show()
+
+
+# %% turn them into time-courses
+win = scipy.signal.windows.gaussian(128, std=0.015*128)
+
+# re-state the features
+features = ["envelope","onset","wf","surprisal","entropy","bottomup","topdown", "leftcorner"] + fnames
+lexical = {ft: [] for ft in features}
+lexical['epoch'] = []
+
+for epoch_idx in lexfeat['epoch'].unique():
+    
+    feats = lexfeat.loc[lexfeat['epoch'] == epoch_idx]
+
+    # read speech envelope
+    # from file - for later
+    env = np.load(f'C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/envelope-{epoch_idx}.npy')
+    
+    # zscore the envelope
+    # env = scipy.stats.zscore(env)
+    N = len(env)
+    lexical['epoch'].append(np.array([epoch_idx]*N))
+    lexical['envelope'].append(env)
+             
+    # temporary zeros predictor
+    tmp_wo = np.zeros((N))
+    
+    word_onset_as_index = np.array(np.round(feats['epochtime'].values * 128), dtype=int)
+    
+    if 'onset' in features:
+        tmp_wo[word_onset_as_index] = 1
+        lexical['onset'].append(np.apply_along_axis(np.convolve, 0, tmp_wo, win, 'same'))
+            
+    for ft in features:
+        if ft in ['envelope', 'onset']:
+            continue
+        
+        vals = feats[ft].values
+        #vals = scipy.stats.zscore(feats[ft].values)
+                        
+        tmp_ft = np.zeros((N))
+        tmp_ft[word_onset_as_index] = vals
+        
+        lexical[ft].append(np.apply_along_axis(np.convolve, 0, tmp_ft, win, 'same'))
+        
+# %% add this to a dataframe
+lexical = {ft: np.concatenate(lexical[ft]) for ft in lexical.keys()}
+lexical_df = pd.DataFrame.from_dict(lexical)
+lexical_df.to_csv(f'{STIM_PATH}/feature_timecourses_split.csv')
+
