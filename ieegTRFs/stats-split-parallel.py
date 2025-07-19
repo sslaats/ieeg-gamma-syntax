@@ -21,11 +21,14 @@ import numpy as np
 import pandas as pd
 import mne
 import pickle
+import scipy
+import ast
 
 from joblib import Parallel, delayed
 from ieegTRFs.config import *
 from ieegTRFs.ieeg import *
 from ieegTRFs.stats import rvals_split_against_random
+from ieegTRFs.utils import lag_span
 
 # progress bar
 import tqdm
@@ -138,7 +141,7 @@ for band in bands:
         testresults = Parallel(n_jobs=12, prefer='threads')(delayed(rvals_split_against_random)(
             results, all_randvals, randi, band, parcel, model, subs) for randi in range(100))
         
-        all_band_results.append(testresults)
+        all_band_results.append(pd.DataFrame(testresults))
 
         pbar.update(1)       
     
@@ -148,35 +151,31 @@ for band in bands:
 
     pbar.close()
     
+#%% fix erroneous files if necessary
+for band in bands:
+    
+    if not os.path.isfile(f'{RES_PATH}/{band}_split_tvals.csv'):
+        df_band = pd.read_csv(f'{RES_PATH}/{band}_split_tvals-i.csv')
+        
+        df_rows = []
+        for row in df_band.iterrows():
+            
+            tmplist = [ast.literal_eval(c) for c in list(row[1])]
+            tmp = pd.DataFrame(tmplist)
+            
+            df_rows.append(tmp)
+            
+        df_test = pd.concat(df_rows, ignore_index=True)
+        df_test.to_csv(f'{RES_PATH}/{band}_split_tvals.csv')
+    else:
+        continue
+
 # %% stats on the trfs
-from mne.label import label_sign_flip
-from mne.source_estimate import _pca_flip
-from mne.stats import permutation_cluster_test #spatio_temporal_cluster_test
-import scipy
 import matplotlib.pyplot as plt
+import seaborn as sns
 
-def trf_split_against_random(subjects, band, model, 
-                                lbl, surface_info, src, trans, morph, src_to, 
-                                mode, features,
-                                randi):
-    # function to parallelize not only the reading of random TRFs but also 
-    # do the comparison with the actual data
-    random_trfs = {ft:[] for ft in features}
-    
-    for subject in subjects:
-        random_trf = extract_label_subject(subject=subject, band=band, model=model, 
-                                            lbl=lbl, surface_info=surface_info[subject], src=src[subject], trans=trans[subject],
-                                            morph=morph[subject], src_to=src_to,  mode=mode, 
-                                            data_type='TRF', features=features,
-                                            is_random=True, randi=randi)
-        random_trfs[features[0]].append(random_trf[features[0]])
-        random_trfs[features[1]].append(random_trf[features[1]])
-              
-    tnull,_ = ttest_rel(random_trfs[features[0]], random_trfs[features[1]], axis=0)
-    
-    return tnull
-
-statfun = lambda x, y: mne.stats.cluster_level.ttest_1samp_no_p(x-y)
+lags = lag_span(tmin=-0.1, tmax=1.0, sfreq=128)
+times = lags/128
 
 # load the csv for each band
 bands = ['delta', 'theta', 'gamma'] # restate for debugging purposes
@@ -184,14 +183,13 @@ mode = None
 
 for band in bands:
     df_band = pd.read_csv(f'{RES_PATH}/{band}_split_tvals.csv')
-
+    
     # TEMPORARY
     # load the R2-values - this csv gives info about the relevant subjects
     rvals_fname = f'{RES_PATH}/{band}-rvals-{str(mode)}{"-" + take if take else ""}-R2.csv'
     df_rvals = pd.read_csv(rvals_fname)
     
     for parcel in df_band['label'].unique():
-        print(parcel)
         
         # TEMPORARY
         parcel_rvals = df_rvals[df_rvals['label'] == parcel]
@@ -200,7 +198,6 @@ for band in bands:
         # extract parcel data
         # !!!!! change parcel back to label
         parcel_data = df_band.loc[df_band['label'] == parcel]
-        lbl = next(lbl for lbl in labels if lbl.name == parcel)
         
         label_trfs = {}
         
@@ -208,201 +205,95 @@ for band in bands:
             
             model_data = parcel_data.loc[parcel_data['model'] == model]
             
-            # get the significant values
-            sign = model_data.loc[model_data['pvalue'] <= 0.05]
+            df = model_data['df'].unique()
+            if len(df) > 1:
+                raise ValueError('One test cannot have multiple degrees of freedom, check code')
             
-            if len(sign) >= 95:
-                # 95 or more of the permutations are significant!
-                
-                if np.median(sign['statistic']) > 0:
-                    # if the statistic is smaller than zero, splitting makes
-                    # the model significantly worse - no need to look at 
-                    # those TRFs
-                    
-                    # get the split features present in the model
-                    split_fts = FEATURES_SPLIT[model][-2:]
-                    
-                    # load the TRF model & put them in the right format
-                    label_trfs[parcel] = {ft: [] for ft in split_fts}
-                                    
-                    # parallelize some of the stuff
-                    # extract the TRFs for the parcel
-                    trf_list = Parallel(n_jobs=-1, prefer='threads')(delayed(extract_label_subject)(
-                        subject, band, model, lbl,
-                        surface_infos[subject], source_spaces[subject], transes[subject],
-                        morphs[subject], src_to, mode='pca_flip', data_type='TRF', features = split_fts
-                    ) for subject in subs)
-
-                    trfs = {ft: [] for ft in split_fts}
-                    
-                    for sub in trf_list:
-                        trfs[split_fts[0]].append(sub[split_fts[0]])
-                        trfs[split_fts[1]].append(sub[split_fts[1]])
-                        
-                    # do a t-test here
-                    t_obs, _ = ttest_rel(trfs[split_fts[0]],trfs[split_fts[1]],axis=0)
-                    
-                    # load the random models, extract parcel, do t-test
-                    t_null = Parallel(n_jobs=-1, prefer='threads')(delayed(trf_split_against_random)(
-                        subs, band, model, lbl, surface_infos, source_spaces, transes, morphs, src_to,
-                        mode='pca_flip', features=split_fts, randi=randi)
-                        for randi in range(100))
-                    
-                    fig,ax=plt.subplots()
-                    for t in t_null:
-                        ax.plot(t, color='grey', alpha=0.6)
-                    ax.plot(t_obs, color='red', alpha=1)
-                    ax.set_title(f'{band}, {parcel}\n{model}')
-                    
-             #%%
- 
-
- 
+            # we put the critical value at slightly higher than p = 0.05
+            # then we test whether the observed t-distribution is significantly
+            # higher than that
+            critical_tvalue = abs(scipy.stats.t.ppf(0.051, df[0]))
+        
+            # check significance of the tvalues
+            t_observed = model_data['statistic'].values 
+            
+            # ttest
+            result = scipy.stats.ttest_1samp(t_observed, critical_tvalue, alternative='greater')
              
-             # %%
-                    
-                    rand_results = []
-                    for subject in subs:
-                        sub_rand = Parallel(n_jobs=-1, prefer='threads')(delayed(extract_label_subject)(
-                            subject, band, model, lbl,
-                            surface_infos[subject], source_spaces[subject], transes[subject],
-                            morphs[subject], src_to,  mode='pca_flip', data_type='TRF', features = split_fts,
-                            is_random=True, randi=randi
-                        ) for randi in range(100))
-                        
-                        rand_results.append(sub_rand)
-                        
-                    
-
-                    
-#%%
-                    
-def trf_split_against_random(subjects, band, model, 
-                                lbl, surface_info, src, trans, morph, src_to, 
-                                mode, features,
-                                randi):
-    # function to parallelize not only the reading of random TRFs but also 
-    # do the comparison with the actual data
-    random_trfs = {ft:[] for ft in features}
-    
-    for subject in subjects:
-        random_trf = extract_label_subject(subject=subject, band=band, model=model, 
-                                            lbl=lbl, surface_info=surface_info[subject], src=src[subject], trans=trans[subject],
-                                            morph=morph[subject], src_to=src_to,  mode=mode, 
-                                            data_type='TRF', features=features,
-                                            is_random=True, randi=randi)
-        random_trfs[features[0]].append(random_trf[features[0]])
-        random_trfs[features[1]].append(random_trf[features[1]])
-              
-    tnull,_ = ttest_rel(random_trfs[features[0]], random_trfs[features[1]], axis=0)
-    
-    return tnull
-    
-    
-
-               
-                    
-#%%
-                    
-                    # load the TRFs
-                    for subject in subs:
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                       
-                        
-                        fname = f'{RES_PATH}/{subject}/{subject}-{band}-{model}-R2-TRF.pkl'
-                        
-                        with open(fname, 'rb') as f:
-                            TRF_model = pickle.load(f)
-                                            
-                        for idx, feature in enumerate(split_fts):
-                            # get the individual time course
-                            ft = TRF_model[feature]
-                            
-                            # map into source space
-                            stc = mne.stc_near_sensors(ft,
-                                                       transes[subject],
-                                                       subject,
-                                                       subjects_dir=subjects_dir,
-                                                       src=source_spaces[subject],
-                                                       verbose=False)
-                            
-                            # morph to fsaverage
-                            morph = morphs[subject]
-                            stc = morph.apply(stc)
-                            
-                            # get label time-course
-                            data = mne.extract_label_time_course(stc, lbl, 
-                                                                src=src_to,
-                                                                mode='mean',
-                                                                allow_empty=True,
-                                                                verbose=False)[0]
-                            
-                            tc = data.copy()
-                            
-                            # reduce dimensionality
-                       #     flip = label_sign_flip(lbl, src_to)
-                            
-                            # remove all the zeros
-                        #    zeroidx = []
-                         #   for vertex in range(data.shape[0]):
-                          #      if all(data[vertex,:]) == 0: # all zeros
-                           #         zeroidx.append(vertex)
-                            
-                           # if len(zeroidx) == data.shape[0]:
-                            #    continue # pp had no sensors in label
-                            
-                            #if len(zeroidx) > 0:
-                             #   data = np.delete(data, np.array(zeroidx),axis=0)
-                              #  flip = np.delete(flip, np.array(zeroidx),axis=0)
-                            
-                            # PCA
-                            #tc = _pca_flip(flip, data)
-                            
-                            # add it to the dictionary
-                            label_trfs[parcel][feature].append(tc)
-                            
-                    # make sure dimensions are correct (nsubj, samples)
-                    high = np.vstack(label_trfs[parcel][split_fts[0]])
-                    low = np.vstack(label_trfs[parcel][split_fts[1]])
-                    
-                    threshold = scipy.stats.t.ppf(1-0.05/2, df=len(subs)-1)
-                    
-                    # perform cluster-based permutation test
-                    T, clusters, pvals, H0 = permutation_cluster_test([high, low],
-                                                                            threshold=threshold, # p = 0.05
-                                                                            stat_fun=statfun, # corresponds to stats.ttest_1samp_no_p
-                                                                            n_permutations=1000,
-                                                                            tail = 0,
-                                                                            verbose=False)
-                    
-                    print(model)
-                    print("There are %d significant clusters\n"%(pvals<=0.1).sum())
-                    
-                    fig,ax=plt.subplots()
-                    ax.plot(np.mean(high, axis=0), color='red')
-                    ax.plot(np.mean(low, axis=0), color='blue')
-                    ax.legend(split_fts)                    
-                    ax.set_title(f'{band}, {parcel}\n{model}\n(sign clus: {(pvals<=0.1).sum()})')
-                    
+            if result.pvalue <= 0.05:
                 
-    
+                # significan teffect
+                print(f'{band}, {parcel}, {model}: significant effect! (t({df[0]}) = {np.round(result.statistic,2)}, p = {np.round(result.pvalue,3)})\n')
+                
+                # load the trfs for that band and model
+                subs = ast.literal_eval(model_data['subjects'].unique()[0])
+                lbl = next(lbl for lbl in labels if lbl.name == parcel)
+                
+                # get the split features present in the model
+                split_fts = FEATURES_SPLIT[model][-2:]
+                
+                # actual split trfs
+                trf_list = Parallel(n_jobs=-1, prefer='threads')(delayed(extract_label_trf)(
+                    subject, band, model, lbl, surface_infos[subject],
+                    source_spaces[subject], transes[subject], morphs[subject],
+                    src_to, 'pca_flip', take, split_fts, tmin=-0.1, is_random=False)
+                    for subject in subs)
+                
+                trfs = {ft: [] for ft in split_fts}
+                   
+                for sub in trf_list:
+                    trfs[split_fts[0]].append(sub[split_fts[0]])
+                    trfs[split_fts[1]].append(sub[split_fts[1]])
+                    
+                # do a t-test here
+                t_obs, _ = scipy.stats.ttest_rel(trfs[split_fts[0]],trfs[split_fts[1]],axis=0)
+                
+                # load the random trfs
+                trf_rand_list = []
+                for subject in subs:
+                    trf_rand_list.append(extract_label_trf(subject, band, model, lbl, surface_infos[subject],
+                                                 source_spaces[subject], transes[subject], morphs[subject],
+                                                 src_to, 'pca_flip', take, split_fts, tmin=-0.1, is_random=True))
+                
+                rand_results = Parallel(n_jobs=-1, prefer='threads')(delayed(scipy.stats.ttest_rel)(
+                    [trf_rand_list[subix][split_fts[0]][randi] for subix in range(len(subs))],
+                    [trf_rand_list[subix][split_fts[1]][randi] for subix in range(len(subs))],axis=0)
+                    for randi in range(100))
+                
+                t_null = np.array([t.statistic for t in rand_results]).T
+               
+                fig,ax=plt.subplots(ncols=2, figsize=(8,4))
+                
+                ax[0].margins(x=0)
+                ax[0].plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', label=split_fts[0])
+                ax[0].fill_between(times,
+                    np.mean(trfs[split_fts[0]],axis=0)-np.std(trfs[split_fts[0]],axis=0),
+                    np.mean(trfs[split_fts[0]],axis=0)+np.std(trfs[split_fts[0]],axis=0),
+                    color='orangered',alpha=0.5, label='_nolegend_')
+                
+                ax[0].plot(times, np.mean(trfs[split_fts[1]],axis=0), color='cornflowerblue', label=split_fts[1])
+                ax[0].fill_between(times,
+                    np.mean(trfs[split_fts[1]],axis=0)-np.std(trfs[split_fts[1]],axis=0),
+                    np.mean(trfs[split_fts[1]],axis=0)+np.std(trfs[split_fts[1]],axis=0),
+                    color='cornflowerblue',alpha=0.5, label='_nolegend_')
+                
+                ax[0].legend(split_fts, frameon=False)
+                ax[0].set_title('split TRFs')
+                ax[0].set_xlabel('time (s)')
+                ax[0].set_ylabel('coef. (a.u.)')
+                
+                ax[1].margins(x=0)
+                ax[1].plot(times, t_null, color='grey', alpha=0.4, label='_nolegend_')
+                ax[1].plot(times, t_obs, color='red', alpha=1, label='observed')
+                ax[1].legend(frameon=False)
+                ax[1].set_title('difference t-values')
+                ax[1].set_xlabel('time (s)')
+                ax[1].set_ylabel('t-value')
+                
+                plt.suptitle(f'{band} band, {parcel}\n{model}')
+                sns.despine()
+                plt.tight_layout()
+                
+                fig.savefig(f'{FIG_PATH}/{band}-{model}-{parcel}-split-TRF.svg')
+            
+                #%%

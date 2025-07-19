@@ -126,4 +126,3 @@ def rvals_split_against_random(results, all_randvals, randi,
             'subjects': list(subs)
         }
     
-    
