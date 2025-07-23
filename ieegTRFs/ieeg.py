@@ -231,6 +231,7 @@ def _label_trf(subject, coef, lbl, surface_info, src, trans,
                                         verbose=False)[0]
     
     if mode == None:
+
         flip = label_sign_flip(lbl, src_to)
              
         # remove all the zeros
@@ -289,8 +290,13 @@ def extract_label_trf(subject, band, model, lbl,
             
     else:
         for idx, feature in enumerate(features):
+            
+            # ensure we are using the right surface
+            tmp = TRF_model[feature]
+            tmp.info = surface_info
+            
             # get the individual time course
-            trf = _label_trf(subject, TRF_model[feature], lbl, surface_info,
+            trf = _label_trf(subject, tmp, lbl, surface_info,
                              src, trans, morph, src_to, mode,
                              take)
             label_trfs[feature] = trf
