@@ -92,7 +92,7 @@ def lmer_permutation_test(df, fmla='rvalue ~ surprisal + entropy + bottomup + to
     # gather t-values in dict
     #null_distribution = {term: [] for term in observed_t.index}
     
-    fit_perms = Parallel(n_jobs=12)(delayed(_permute_lmer)(
+    fit_perms = Parallel(n_jobs=12, prefer='threads')(delayed(_permute_lmer)(
         df, features, fmla, groups)
         for _ in tqdm.tqdm(range(n_permutations)))
     

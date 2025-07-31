@@ -33,7 +33,7 @@ norm = mcolors.Normalize(vmin=-5, vmax=5)
 sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
 
 #%%
-bands = ['delta', 'theta', 'gamma'] # 
+bands = ['nelson-gamma'] #['delta', 'theta', 'gamma'] # 
 significance = 'average'
 
 for band in bands:
@@ -147,4 +147,120 @@ for band in bands:
     plt.tight_layout()
     fig.savefig(f'{FIG_PATH}/{band}-split-rvals-tvalues-{significance}.svg')
    
+# %% large brains for poster
+bands = ['delta', 'theta', 'gamma'] # 
+
+# delta; bottom-up surprisal and top-down surprisal
+band = 'delta'
+significance = 'average'
+
+# load the relevant values
+df_band = pd.read_csv(f'{RES_PATH}/{band}-split-tvals.csv')
+df = pd.read_csv(f'{RES_PATH}/{band}-split-rvals-tvalues.csv')
+    
+# we want a plot with four panels: 
+    # - surprisal/bottomup
+    # - surprisal/todown
+    # - entropy/bottomup
+    # - entropy/topdown
+
+df_means = df_band.groupby(by=['label', 'model', 'df', 'subjects']).aggregate(tvalue=pd.NamedAgg('statistic', 'mean'))
+df_means.reset_index(inplace=True)
+
+# create a column with the split type
+df['split_type'] = np.zeros((len(df)))
+df_means['split_type'] = np.zeros((len(df)))
+for model in df['model'].unique():
+    # get the split features present in the model
+    split_type = FEATURES_SPLIT[model][-1:][0].split('_')
+    split_type = '-'.join([split_type[0],split_type[-1]])
+    
+    n_types = len(df.loc[df['model'] == model])
+    df.loc[df['model']==model, 'split_type'] = [split_type]*n_types
+    df_means.loc[df_means['model']==model, 'split_type'] = [split_type]*n_types
+    
+# create the figure
+# map the t-values onto the colormap
+values_for_cmap = [float(t) for t in df_means['tvalue'].values]
+values_for_cmap.sort()
+
+# get colors corresponding to values
+colors = sm.to_rgba(values_for_cmap)
+
+
+# create a proper mapping
+colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+bcol = 'white'
+
+# create frame
+fig,axes=plt.subplots(ncols=3, figsize=(6,2.5), width_ratios=[1,1,0.03])
+
+for ax, split_type in zip(axes, ['bottomup-surprisal', 'topdown-surprisal']):
+    sub_df = df_means.loc[df_means['split_type'] == split_type]
+    pvals = df.loc[df['split_type'] == split_type]
+    brain = mne.viz.Brain(
+        "fsaverage",
+        "lh",
+        "inflated",
+        subjects_dir=subjects_dir,
+        cortex='linen', #"low_contrast", "bone"
+        background="white",
+        views=['lateral'],
+        size=(1600, 1600),
+        title=split_type,
+        silhouette=True
+    )
+    
+   # brain.add_annotation('HCPMMP1', color='white')
+      
+    for (idx,row),(_, prow) in zip(sub_df.iterrows(), pvals.iterrows()):
+        labelname = row['label']
+        labinfo = labels[labelnames.index(labelname)]
         
+        if labelname == '???-lh':
+            # medial wall?
+            continue
+                   
+        t = float(row['tvalue'])
+        
+        if significance == 'average':
+            # we put the critical value at slightly higher than p = 0.05
+            # then we test whether the observed t-distribution is significantly
+            # higher than that
+            critical_tvalue = abs(scipy.stats.t.ppf(0.05, row['df']))
+            
+            if t >= critical_tvalue:
+                pval = 0.01
+                
+            else:
+                pval = 1
+                
+        elif significance == 'ttest':
+            pval = float(prow['pvalue'])
+         
+        if pval > 0.05:
+            alpha = 1
+            brain.add_label(labinfo, color=colordict[t], alpha=alpha, borders=False)
+            brain.add_label(labinfo, color='white', alpha=1, borders=0.5)
+            #bcol = False
+        else:
+            alpha = 1 
+            brain.add_label(labinfo, color=colordict[t], alpha=alpha, borders=False)
+            brain.add_label(labinfo, color='black', alpha=1, borders=1)
+                      
+        # make sure we see ventrotemporal cortex
+        brain.show_view(row=1,elevation=130) 
+        
+    img = brain.screenshot()
+    ax.imshow(img)
+    ax.set_axis_off()
+    ax.set_title(split_type, fontdict={'fontsize': 'x-large'})
+
+# plot colorbar
+plt.colorbar(sm, cax=axes[-1], label='t-value', shrink=0.5)
+
+#plt.suptitle(band)
+#plt.tight_layout()
+fig.savefig(f'{FIG_PATH}/{band}-split-rvals-tvalues-{significance}-POSTER.svg')
+
+# %%

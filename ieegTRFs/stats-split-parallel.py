@@ -35,7 +35,7 @@ import tqdm
 from tqdm_joblib import tqdm_joblib
 
 # %% settings
-bands = ['delta', 'theta', 'gamma']
+bands = ['nelson-gamma', 'hilbert-gamma'] #['delta', 'theta', 'gamma']
 mode = None
 take = None
 
@@ -178,9 +178,9 @@ lags = lag_span(tmin=-0.1, tmax=1.0, sfreq=128)
 times = lags/128
 
 # load the csv for each band
-bands = ['delta', 'theta', 'gamma'] # restate for debugging purposes
+bands = ['nelson-gamma'] #['delta', 'theta', 'gamma'] # restate for debugging purposes
 mode = None
-plot = False
+plot = True
 
 for band in bands:
     df_band = pd.read_csv(f'{RES_PATH}/{band}-split-tvals.csv')
@@ -276,7 +276,7 @@ for band in bands:
                     
                     t_null = np.array([t.statistic for t in rand_results]).T
                    
-                    fig,ax=plt.subplots(ncols=2, figsize=(8,4))
+                    fig,ax=plt.subplots(ncols=2, figsize=(6,3))
                     
                     ax[0].margins(x=0)
                     ax[0].plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', label=split_fts[0])
@@ -308,7 +308,7 @@ for band in bands:
                     sns.despine()
                     plt.tight_layout()
                     
-                    fig.savefig(f'{FIG_PATH}/{band}-{model}-{parcel}-split-TRF.svg')
+                 #   fig.savefig(f'{FIG_PATH}/{band}-{model}-{parcel}-split-TRF.svg')
  
     band_results = pd.DataFrame(band_results)
     band_results.to_csv(f'{RES_PATH}/{band}-split-rvals-tvalues.csv')             
@@ -324,9 +324,9 @@ lags = lag_span(tmin=-0.1, tmax=1.0, sfreq=128)
 times = lags/128
 
 # load the csv for each band
-bands = ['delta', 'theta', 'gamma'] # restate for debugging purposes
+bands = ['nelson-gamma'] #['delta', 'theta', 'gamma'] # restate for debugging purposes
 mode = None
-plot = False
+plot = True
 
 for band in bands:
     df_band = pd.read_csv(f'{RES_PATH}/{band}-split-tvals.csv')
@@ -409,11 +409,11 @@ for band in bands:
                 
                 t_null = np.array([t.statistic for t in rand_results]).T
                
-                fig,ax=plt.subplots(ncols=2, figsize=(8,4))
+                fig,ax=plt.subplots(ncols=2, figsize=(7,3))
                 
                 # also plot the TRFs with a significance bar underneath
                 # significance bar: if t >= np.percentile(t_rand, 95)
-                sign_mask = np.array([True if (t_obs[i] >= np.percentile(t_null[i,:], 95)) or (t_obs[i] <= np.percentile(t_null[i,:], 5))  else np.nan for i,_ in enumerate(times)],dtype=float)
+                sign_mask = np.array([True if (t_obs[i] >= np.percentile(t_null[i,:], 97.5)) or (t_obs[i] <= np.percentile(t_null[i,:], 2.5))  else np.nan for i,_ in enumerate(times)],dtype=float)
                 
                 ax[0].margins(x=0)
                 ax[0].plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', label=split_fts[0])
@@ -447,10 +447,10 @@ for band in bands:
                     transform=ax[1].get_xaxis_transform(), color='k', lw=4)
                 
                 # for the title
-                split_type = FEATURES_SPLIT[model][-1:][0].split('_')
-                split_title = ' split by '.join([split_type[0],split_type[-1]])
+                #split_type = FEATURES_SPLIT[model][-1:][0].split('_')
+               # split_title = ' split by '.join([split_type[0],split_type[-1]])
                 
-                plt.suptitle(f'{band} band, {parcel.split('_')[1]}\n{split_title}')
+               # plt.suptitle(f'{band} band, {parcel.split('_')[1]}\n{split_title}')
                 sns.despine()
                 plt.tight_layout()
                 
@@ -458,9 +458,9 @@ for band in bands:
                 
                 # also plot the TRFs with a significance bar underneath
                 # significance bar: if t >= np.percentile(t_rand, 95)
-                sign_mask = np.array([True if t_obs[i] >= np.percentile(t_null[i,:], 95) else np.nan for i,_ in enumerate(times)],dtype=float)
+             #   sign_mask = np.array([True if t_obs[i] >= np.percentile(t_null[i,:], 95) else np.nan for i,_ in enumerate(times)],dtype=float)
                 
-                fig,ax=plt.subplots(figsize=(6,4))
+                fig,ax=plt.subplots(figsize=(5,3))
             
                 ax.margins(x=0)
                 ax.plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', label=split_fts[0])
@@ -479,8 +479,10 @@ for band in bands:
                     transform=ax.get_xaxis_transform(), color='k', lw=4)
                 
                 ax.legend(split_fts, frameon=False, loc='upper right')
+                ax.set_xlabel('time (s)')
+                ax.set_ylabel('coef. (a.u.)')
                 
-                plt.suptitle(f'{band} band, {parcel.split('_')[1]}\n{split_title}')
+              #  plt.suptitle(f'{band} band, {parcel.split('_')[1]}\n{split_title}')
                 sns.despine()
                 plt.tight_layout()
                 

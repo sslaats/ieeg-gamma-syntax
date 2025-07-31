@@ -13,6 +13,7 @@ import scipy
 
 from ieegTRFs.config import *
 from ieegTRFs.stats import lmer_permutation_test
+from ieegTRFs.ieeg import extract_label_rvals
 import mne
 
 from joblib import Parallel, delayed
@@ -102,7 +103,7 @@ labels = mne.read_labels_from_annot('fsaverage',
 
 # to do: change the order of operations
 # now source space needs to be loaded 3x
-for band in ['gamma', 'delta', 'theta']:
+for band in ['hilbert-gamma', 'nelson-gamma']: # ['gamma', 'delta', 'theta']:
      
     allcoefs = []
     rvalscollect = []
@@ -117,7 +118,12 @@ for band in ['gamma', 'delta', 'theta']:
         
         # loop over the models to get all the reconstruction accuracy values
         for i,(model,features) in enumerate(FEATURES.items()):
-                        
+            
+            ltc = extract_label_rvals(subject, band, model, labels, surface_infos[subject],
+                                      source_spaces[subject], transes[subject], morphs[subject],
+                                      src_to, mode=None)
+            
+            """
             rfname = f'{RES_PATH}/{subject}/{subject}-{band}-{model}-R2-R2.npy'
             
             try:
@@ -169,7 +175,7 @@ for band in ['gamma', 'delta', 'theta']:
                             maxvals.append(np.max(nozero))
                 
                 ltc = maxvals
-                    
+            """        
             all_rvals[:,i,3] = np.squeeze(ltc)
             all_rvals[:,i,2] = [lbl.name for lbl in labels]
             all_rvals[:,i,1] = [model]*len(labels)
@@ -196,28 +202,7 @@ for band in ['gamma', 'delta', 'theta']:
     del rvalscollect, tmp, tmpreshape
     
 # %%  fitting a linear mixed model on each label
-def permutation_wrapper(l, df_rvals, n_permutations):
-    
-    print(l)
-    
-    # subset the data
-    # do not include the subjects that did not have sensors in this area
-    dt = df_rvals.loc[(df_rvals['label'] == l) & (~pd.isna(df_rvals['rvalue']))]
-            
-    if len(dt['subject'].unique()) > 2:
-        # not enough data for this parcel
-    
-        # run a linear mixed model to estimate slopes for each feature
-        # with a random intercept for subject
-        # and run 1000 permutations of this too
-        coef, tvalues, pvalues, h0 = lmer_permutation_test(dt, 
-                                                           fmla='rvalue ~ surprisal + entropy + bottomup + topdown', 
-                                                           groups='subject',
-                                                           n_permutations=n_permutations)
-        
-        return np.vstack([[l]*4, list(tvalues.index[1:-1]), coef[1:-1].values, tvalues[1:-1].values, pvalues[1:-1].values, [len(dt['subject'].unique())]*4]).T
-#%%
-for band in ['delta', 'gamma', 'theta']: 
+for band in ['hilbert-gamma', 'nelson-gamma']: #['delta', 'gamma', 'theta']: 
     
     # load the rvalues
     if take == None:

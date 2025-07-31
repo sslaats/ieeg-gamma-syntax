@@ -190,6 +190,7 @@ with open(f'{LOG_PATH}/{subject}-fit-main-log.txt', opening) as logfile:
             maes = np.asarray(all_mae)
             r2scores = np.array(all_r2)
                 
+            """
             # choose the best alpha value
             if alphamethod == 'mae':
                 # average mean absolute error over sensors
@@ -257,9 +258,9 @@ with open(f'{LOG_PATH}/{subject}-fit-main-log.txt', opening) as logfile:
                     
                     if save:
                         fig.savefig(f'{FIG_PATH}/{subject}-{band}-{model}-mae-alpha.svg')
-                        
+                    """    
                 
-            elif alphamethod == 'R2':
+            if alphamethod == 'R2':
                 logfile.write('Using coefficient of determination for alpha\n')
                 
                 # use r2

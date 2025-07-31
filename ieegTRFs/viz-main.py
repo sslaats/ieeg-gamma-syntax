@@ -53,7 +53,7 @@ norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
 sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
 
 # %% 
-for band in ['delta', 'theta', 'gamma']:     # 'delta', 'theta', 'gamma',
+for band in ['nelson-gamma', 'hilbert-gamma']:     # 'delta', 'theta', 'gamma',
     if take != None:
         df = pd.read_csv(f'{RES_PATH}/{band}-rvals-{coeftype}coef-tvalues-{str(mode)}-{take}-R2.csv')
     else:
@@ -131,7 +131,7 @@ for band in ['delta', 'theta', 'gamma']:     # 'delta', 'theta', 'gamma',
     else:
         fig.savefig(f'{FIG_PATH}/{band}-rvals-{coeftype}coef-tvalues-{str(mode)}-R2.svg')
         
-# %% the TRFs
+ # %% the TRFs
 combined = False
 
 if combined:
