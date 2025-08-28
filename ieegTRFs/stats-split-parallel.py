@@ -324,9 +324,21 @@ lags = lag_span(tmin=-0.1, tmax=1.0, sfreq=128)
 times = lags/128
 
 # load the csv for each band
-bands = ['nelson-gamma'] #['delta', 'theta', 'gamma'] # restate for debugging purposes
+bands = ['delta', 'nelson-gamma'] #['delta', 'theta', 'gamma'] # restate for debugging purposes
 mode = None
 plot = True
+
+SMALL_SIZE = 10
+MEDIUM_SIZE = 12
+BIGGER_SIZE = 14
+
+plt.rc('font', size=SMALL_SIZE)          # controls default text sizes
+plt.rc('axes', titlesize=BIGGER_SIZE)     # fontsize of the axes title
+plt.rc('axes', labelsize=MEDIUM_SIZE)    # fontsize of the x and y labels
+plt.rc('xtick', labelsize=SMALL_SIZE)    # fontsize of the tick labels
+plt.rc('ytick', labelsize=SMALL_SIZE)    # fontsize of the tick labels
+plt.rc('legend', fontsize=SMALL_SIZE)    # legend fontsize
+plt.rc('figure', titlesize=BIGGER_SIZE)  # fontsize of the figure title
 
 for band in bands:
     df_band = pd.read_csv(f'{RES_PATH}/{band}-split-tvals.csv')
@@ -409,6 +421,10 @@ for band in bands:
                 
                 t_null = np.array([t.statistic for t in rand_results]).T
                
+                # extract text for titles
+                split_type = FEATURES_SPLIT[model][-1:][0].split('_')
+                split_title = ' TRF split by '.join([split_type[0],split_type[-1]])
+                
                 fig,ax=plt.subplots(ncols=2, figsize=(7,3))
                 
                 # also plot the TRFs with a significance bar underneath
@@ -416,29 +432,31 @@ for band in bands:
                 sign_mask = np.array([True if (t_obs[i] >= np.percentile(t_null[i,:], 97.5)) or (t_obs[i] <= np.percentile(t_null[i,:], 2.5))  else np.nan for i,_ in enumerate(times)],dtype=float)
                 
                 ax[0].margins(x=0)
-                ax[0].plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', label=split_fts[0])
+                ax[0].plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', 
+                           label=split_fts[0].split('_')[1], lw=2, zorder=3)
                 ax[0].fill_between(times,
                     np.mean(trfs[split_fts[0]],axis=0)-np.std(trfs[split_fts[0]],axis=0),
                     np.mean(trfs[split_fts[0]],axis=0)+np.std(trfs[split_fts[0]],axis=0),
-                    color='orangered',alpha=0.5, label='_nolegend_')
+                    color='orangered',alpha=0.5, label='_nolegend_', zorder=1)
                 
-                ax[0].plot(times, np.mean(trfs[split_fts[1]],axis=0), color='cornflowerblue', label=split_fts[1])
+                ax[0].plot(times, np.mean(trfs[split_fts[1]],axis=0), color='cornflowerblue', 
+                           label=split_fts[1].split('_')[1], lw=2, zorder=3)
                 ax[0].fill_between(times,
                     np.mean(trfs[split_fts[1]],axis=0)-np.std(trfs[split_fts[1]],axis=0),
                     np.mean(trfs[split_fts[1]],axis=0)+np.std(trfs[split_fts[1]],axis=0),
-                    color='cornflowerblue',alpha=0.5, label='_nolegend_')
+                    color='cornflowerblue',alpha=0.5, label='_nolegend_', zorder=1)
                 ax[0].plot(times, sign_mask*0.02,
                     transform=ax[0].get_xaxis_transform(), color='k', lw=4)
                 
-                ax[0].legend(split_fts, frameon=False, loc='upper right')
+                ax[0].legend([split_fts[0].split('_')[1], split_fts[1].split('_')[1]], frameon=False, loc='upper right')
 
-                ax[0].set_title('split TRFs')
+                ax[0].set_title(split_title)
                 ax[0].set_xlabel('time (s)')
                 ax[0].set_ylabel('coef. (a.u.)')
                 
                 ax[1].margins(x=0)
                 ax[1].plot(times, t_null, color='grey', alpha=0.4, label='_nolegend_')
-                ax[1].plot(times, t_obs, color='red', alpha=1, label='observed')
+                ax[1].plot(times, t_obs, color='red', alpha=1, label='observed', lw=2)
                 ax[1].legend(frameon=False, loc='upper right')
                 ax[1].set_title('difference t-values')
                 ax[1].set_xlabel('time (s)')
@@ -446,45 +464,40 @@ for band in bands:
                 ax[1].plot(times, sign_mask*0.02,
                     transform=ax[1].get_xaxis_transform(), color='k', lw=4)
                 
-                # for the title
-                #split_type = FEATURES_SPLIT[model][-1:][0].split('_')
-               # split_title = ' split by '.join([split_type[0],split_type[-1]])
-                
+
                # plt.suptitle(f'{band} band, {parcel.split('_')[1]}\n{split_title}')
                 sns.despine()
                 plt.tight_layout()
                 
-                fig.savefig(f'{FIG_PATH}/{band}-{model}-{parcel}-split-TRF-average.svg')
+                fig.savefig(f'{FIG_PATH}/{band}-{model}-{parcel}-split-TRF-average-POSTER.svg')
                 
                 # also plot the TRFs with a significance bar underneath
-                # significance bar: if t >= np.percentile(t_rand, 95)
-             #   sign_mask = np.array([True if t_obs[i] >= np.percentile(t_null[i,:], 95) else np.nan for i,_ in enumerate(times)],dtype=float)
-                
-                fig,ax=plt.subplots(figsize=(5,3))
+
+              #  fig,ax=plt.subplots(figsize=(5,3))
             
-                ax.margins(x=0)
-                ax.plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', label=split_fts[0])
-                ax.fill_between(times,
-                    np.mean(trfs[split_fts[0]],axis=0)-np.std(trfs[split_fts[0]],axis=0),
-                    np.mean(trfs[split_fts[0]],axis=0)+np.std(trfs[split_fts[0]],axis=0),
-                    color='orangered',alpha=0.5, label='_nolegend_')
+             #   ax.margins(x=0)
+              #  ax.plot(times, np.mean(trfs[split_fts[0]],axis=0), color='orangered', label=split_fts[0])
+               # ax.fill_between(times,
+                #    np.mean(trfs[split_fts[0]],axis=0)-np.std(trfs[split_fts[0]],axis=0),
+                 #   np.mean(trfs[split_fts[0]],axis=0)+np.std(trfs[split_fts[0]],axis=0),
+                  #  color='orangered',alpha=0.5, label='_nolegend_')
                 
-                ax.plot(times, np.mean(trfs[split_fts[1]],axis=0), color='cornflowerblue', label=split_fts[1])
-                ax.fill_between(times,
-                    np.mean(trfs[split_fts[1]],axis=0)-np.std(trfs[split_fts[1]],axis=0),
-                    np.mean(trfs[split_fts[1]],axis=0)+np.std(trfs[split_fts[1]],axis=0),
-                    color='cornflowerblue',alpha=0.5, label='_nolegend_')
+           #     ax.plot(times, np.mean(trfs[split_fts[1]],axis=0), color='cornflowerblue', label=split_fts[1])
+            #    ax.fill_between(times,
+             #       np.mean(trfs[split_fts[1]],axis=0)-np.std(trfs[split_fts[1]],axis=0),
+              #      np.mean(trfs[split_fts[1]],axis=0)+np.std(trfs[split_fts[1]],axis=0),
+               #     color='cornflowerblue',alpha=0.5, label='_nolegend_')
                 
-                ax.plot(times, sign_mask*0.02,
-                    transform=ax.get_xaxis_transform(), color='k', lw=4)
+         #       ax.plot(times, sign_mask*0.02,
+         #           transform=ax.get_xaxis_transform(), color='k', lw=4)
                 
-                ax.legend(split_fts, frameon=False, loc='upper right')
-                ax.set_xlabel('time (s)')
-                ax.set_ylabel('coef. (a.u.)')
+          #      ax.legend(split_fts, frameon=False, loc='upper right')
+           #     ax.set_xlabel('time (s)')
+            #    ax.set_ylabel('coef. (a.u.)')
                 
               #  plt.suptitle(f'{band} band, {parcel.split('_')[1]}\n{split_title}')
-                sns.despine()
-                plt.tight_layout()
+             #   sns.despine()
+              #  plt.tight_layout()
                 
-                fig.savefig(f'{FIG_PATH}/{band}-{model}-{parcel}-split-TRF-average-signbar.svg')
+     #           fig.savefig(f'{FIG_PATH}/{band}-{model}-{parcel}-split-TRF-average-signbar.svg')
             

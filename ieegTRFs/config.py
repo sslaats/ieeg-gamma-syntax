@@ -19,7 +19,8 @@ ALL_PARTICIPANTS = pd.read_csv(f'{DATA_PATH}/participants.tsv', sep='\t')
 SUBJECTS = ALL_PARTICIPANTS.loc[(ALL_PARTICIPANTS['age']>=18) &
                                 (ALL_PARTICIPANTS['handedness']=='R') &
                                 (ALL_PARTICIPANTS['iEEG_hemisphere']=='L') &
-                                (ALL_PARTICIPANTS['language_dominance']=='L'),
+                                (ALL_PARTICIPANTS['language_dominance']=='L') &
+                                (ALL_PARTICIPANTS['participant_id']!='sub-09'),
                                 'participant_id'].values
 
 subjects_dir = f'{DATA_PATH}/derivatives/freesurfer/subjects'

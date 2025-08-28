@@ -132,6 +132,86 @@ for band in ['nelson-gamma', 'hilbert-gamma']:     # 'delta', 'theta', 'gamma',
         fig.savefig(f'{FIG_PATH}/{band}-rvals-{coeftype}coef-tvalues-{str(mode)}-R2.svg')
         
  # %% the TRFs
+for band in ['nelson-gamma', 'delta', 'theta']:
+    
+    with open(f'{RES_PATH}/{band}-trfs-src.pkl', 'rb') as f:
+        src_trfs = pickle.load(f)
+    
+    # make a montage for the vertices for center of mass
+    coms = [l.center_of_mass() for l in labels[1:]] # these are the vertices
+    coords = src_to[0]['rr'][coms]
+    ch_names = [l.name for l in labels[1:]]
+    
+    fids = mne.coreg.get_mni_fiducials(subject='fsaverage', subjects_dir=subjects_dir)
+    
+    montage = mne.channels.make_dig_montage(ch_pos={name:coord for name,coord in zip(ch_names, coords)},
+                                            lpa=fids[0]['r'],rpa=fids[-1]['r'],nasion=fids[1]['r'],
+                                            coord_frame='mri')
+    #montage.add_mni_fiducials(subjects_dir)
+    
+    # temporary info object
+    minfo = mne.create_info(ch_names=ch_names, ch_types='ecog', sfreq=128)
+    minfo = minfo.set_montage(montage)
+    
+    fig = mne.viz.plot_alignment(info=minfo, trans='fsaverage', subject='fsaverage',
+                           surfaces='pial', coord_frame='head')
+    
+    mne.viz.set_3d_view(fig, azimuth=180, elevation=70, focalpoint="auto", distance="auto")
+    
+    xy, im = mne.viz.snapshot_brain_montage(fig, minfo)
+    x_line = np.linspace(-0.05 * im.shape[0], 0.05 * im.shape[0], 
+                         src_trfs['main_surprisal'][0]['surprisal'].shape[1])
+    for ft in ['topdown', 'bottomup', 'surprisal', 'entropy']:
+        
+        xy_pts = np.vstack([xy[ch] for ch in minfo["ch_names"]])
+        
+        # create the figure of the brain with the electrode positions
+        figure, ax = plt.subplots(figsize=(5, 5))
+        ax.set_title(f"{ft} TRF over time ({band})", size="large")
+        ax.imshow(im)
+        ax.set_axis_off()
+        
+        for idx,l in enumerate(labels):
+            if l.name == '???-lh':
+                continue
+                
+            x,y = xy[l.name]
+            
+            # get the model for the label
+            # check which features significantly contribute to the data in this label
+            features = df_rtvals.loc[(df_rtvals['label'] == l.name) & (df_rtvals['pvalue'] <= 0.05)
+                                     & (df_rtvals['tvalue'] > 0), 'feature'].values
+            
+            if len(features) > 0:
+                #print(features)
+                if ft in features:
+                    
+                    # get the model that contains these features
+                    mdl = RFEATURES[' '.join(sorted(features))]
+                
+                    # get the data for this model, feature, and label
+                    tmp_trf = [src_trfs[mdl][i][ft][idx,:] for i,_ in enumerate(SUBJECTS)]
+                    tmp_trf = np.array([tc for tc in tmp_trf if not all(tc) == 0]) # remove time-courses that are all zero
+                
+                    if len(tmp_trf) == 0:
+                        # for some unclear reason, no participant had data in this 
+                        print('no data', l.name, ft)
+                        continue
+                        
+                    # here, we plot the time-courses
+                    # we try the grand average +- SEM first
+                    # we have to scale the values to be visible on the figure
+                    sem = scipy.stats.sem(tmp_trf, axis=0) * 100000
+                    mn = np.mean(tmp_trf, axis=0) * 100000
+                    ax.plot(x_line + x, np.zeros(len(x_line))+y, linewidth = 0.3, color='black')
+                    ax.plot(100*[x_line[0]+x], np.linspace(-20, 20, 100)+y, linewidth=0.3, color='black')
+                    ax.plot(x_line + x, mn + y, linewidth=0.7, color='tomato')
+                    
+                
+ # %%
+ 
+ 
+ 
 combined = False
 
 if combined:
@@ -155,7 +235,7 @@ times = lags/128
 colors = sns.color_palette('Spectral', n_colors=len(labelnames))
 label_to_color = {l:c for l,c in zip(labelnames, colors)}
 
-for band in ['gamma', 'delta', 'theta']: #
+for band in ['nelson-gamma', 'delta', 'theta']: #
 
     if combined:
     

@@ -123,59 +123,6 @@ for band in ['hilbert-gamma', 'nelson-gamma']: # ['gamma', 'delta', 'theta']:
                                       source_spaces[subject], transes[subject], morphs[subject],
                                       src_to, mode=None)
             
-            """
-            rfname = f'{RES_PATH}/{subject}/{subject}-{band}-{model}-R2-R2.npy'
-            
-            try:
-                R_model = np.load(rfname)
-            except FileNotFoundError:
-                print(f'{subject}: {model} in {band} band does not exist')
-                continue
-    
-            rvals = R_model.copy()
-                       
-            # turn the values into an evoked
-            evokedvals = mne.EvokedArray(data=np.expand_dims(rvals,1),
-                                         tmin=0.0,
-                                         info=surface_infos[subject])
-            
-            # now we turn it into a stc
-            stc = mne.stc_near_sensors(evokedvals,
-                                       transes[subject],
-                                       subject,
-                                       subjects_dir=subjects_dir,
-                                       src=source_spaces[subject],
-                                       verbose=False
-                                       )
-            
-            # morph to fsaverage
-            morph = morphs[subject]
-            stc = morph.apply(stc)
-                           
-            # extract label R-value using mean
-            ltc = mne.extract_label_time_course(stc, labels, src=src_to,
-                                                mode=mode,
-                                                allow_empty=True,
-                                                verbose=False)
-                            
-            if mode == None:
-                
-                # remove all zero-values (this means there was no sensor close
-                # to these vertices) and turn them into np.nan
-                maxvals = []
-                for lt in ltc:
-                   
-                    nozero = lt.copy()[lt != 0]
-                    if len(nozero) == 0:
-                        maxvals.append(np.nan)
-                    else:
-                        if take == 'mean':
-                            maxvals.append(np.mean(nozero))
-                        else:
-                            maxvals.append(np.max(nozero))
-                
-                ltc = maxvals
-            """        
             all_rvals[:,i,3] = np.squeeze(ltc)
             all_rvals[:,i,2] = [lbl.name for lbl in labels]
             all_rvals[:,i,1] = [model]*len(labels)
@@ -202,7 +149,7 @@ for band in ['hilbert-gamma', 'nelson-gamma']: # ['gamma', 'delta', 'theta']:
     del rvalscollect, tmp, tmpreshape
     
 # %%  fitting a linear mixed model on each label
-for band in ['hilbert-gamma', 'nelson-gamma']: #['delta', 'gamma', 'theta']: 
+for band in ['nelson-gamma', 'delta', 'theta']: #['delta', 'gamma', 'theta']: 
     
     # load the rvalues
     if take == None:
@@ -248,46 +195,24 @@ from mne.label import label_sign_flip
 from mne.source_estimate import _pca_flip
 from mne.stats import permutation_cluster_1samp_test
 from collections import defaultdict
+from ieegTRFs.ieeg import extract_label_trf
 
 # For each label, we take the model that contains the 
 # features that are significant.
 # goal: in each band, describe information flow across time. 
 # to do so, we perform a cluster-based permutation test on the beta time-courses
 # in each label.
-labels = mne.read_labels_from_annot('fsaverage',
-                                    parc='HCPMMP1',
-                                    hemi='lh',
-                                    subjects_dir=subjects_dir,
-                                    verbose=False)
-
-# first, we load the source materials
-# source space for fsaverage
-src_to = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-src.fif')
-
-# then the individual subject info
-sources = {}
-
-for subject in SUBJECTS:
-    
-    if subject == 'sub-09':
-        continue
-            
-    # open the surface info for source level
-    surface_info = mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif')
-    trans = mne.read_trans(f'{DATA_PATH}/derivatives/preprocessed/{subject}-trans.fif')
-    src = mne.read_source_spaces(f'{subjects_dir}/{subject}/ico6-src.fif', verbose=False)
-
-    sources[subject] = (surface_info, trans, src)
-
 RFEATURES = {' '.join(sorted(values[3:])): key for key,values in FEATURES.items()}
 
-for band in ['gamma', 'delta', 'theta']:
+for band in ['nelson-gamma', 'delta', 'theta']:
+    print(band)
     
+    # to do: here, put the code that calculates the srcs
     # load the t-values 
     df_rtvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-tvalues-{str(mode)}-R2.csv')
-    label_trfs = {}
-    label_results = {}
     
+    # first, we extract the relevant models - no need to source localize all of them
+    relevant_models = {}
     for l in labels:
         label = l.name
         
@@ -299,95 +224,82 @@ for band in ['gamma', 'delta', 'theta']:
             continue # no significant features or no data
         
         # get the model that contains these features
-        model = RFEATURES[' '.join(sorted(features))]
+        mdl = RFEATURES[' '.join(sorted(features))]
         
-        if isinstance(features, str):
-            features = [features]
-                        
-        # load the TRF model & put them in the right format
-        label_trfs[label] = {ft: [] for ft in features}
-        label_results[label] = {ft: [] for ft in features}
+        if mdl in relevant_models.keys():
+            continue
         
-        for subject in SUBJECTS:
+        else:
+            relevant_models[mdl] = features
+    
+    try:
+        with open(f'{RES_PATH}/{band}-trfs-src.pkl', 'rb') as f:
+            src_trfs = pickle.load(f)
             
-            if subject == 'sub-09':
-                continue
+    except FileNotFoundError:
+   
+        # now we source localize the trfs for all the models
+        # and store them
+        src_trfs = {}
+        for mdl, fts in relevant_models.items():
             
-            fname = f'{RES_PATH}/{subject}/{subject}-{band}-{model}-R2-TRF.pkl'
+            mdl_trfs = Parallel(n_jobs=10, prefer='threads')(delayed(extract_label_trf)(
+                subject, band, mdl, labels, surface_infos[subject],
+                source_spaces[subject], transes[subject],
+                morphs[subject], src_to, 'pca_flip', take, fts.copy(), verbose=True
+                ) for subject in SUBJECTS)
+
+            src_trfs[mdl] = mdl_trfs
             
-            with open(fname, 'rb') as f:
-                TRF_model = pickle.load(f)
+        with open(f'{RES_PATH}/{band}-trfs-src.pkl', 'wb') as f:
+            pickle.dump(src_trfs, f)
+        
+    label_results = {}
+    
+    # having this, we now move to the cluster-based permutation test to find peaks and troughs in time
+    for idx, l in enumerate(labels):
+        label = l.name
+        label_results[label] = {}
+        
+        # check which features significantly contribute to the data in this label
+        features = df_rtvals.loc[(df_rtvals['label'] == label) & (df_rtvals['pvalue'] <= 0.05)
+                                 & (df_rtvals['tvalue'] > 0), 'feature'].values
             
-            for idx, feature in enumerate(features):
-                # get the individual time course
-                ft = TRF_model[feature]
-                
-                # map into source space
-                stc = mne.stc_near_sensors(ft,
-                                           sources[subject][1],
-                                           subject,
-                                           subjects_dir=subjects_dir,
-                                           src=sources[subject][2],
-                                           verbose=False)
-                
-                # morph to fsaverage
-                morph = mne.compute_source_morph(src=sources[subject][2],
-                                                 subject_from=subject,
-                                                 subject_to='fsaverage',
-                                                 src_to=src_to,
-                                                 subjects_dir=subjects_dir,
-                                                 verbose=False)
-                
-                stc = morph.apply(stc)
-                
-                # get label time-course
-                data = mne.extract_label_time_course(stc, l, 
-                                                    src=src_to,
-                                                    mode=None,
-                                                    allow_empty=True,
-                                                    verbose=False)[0]
-                
-                # reduce dimensionality
-                flip = label_sign_flip(l, src_to)
-                
-                # remove all the zeros
-                zeroidx = []
-                for vertex in range(data.shape[0]):
-                    if all(data[vertex,:]) == 0: # all zeros
-                        zeroidx.append(vertex)
-                
-                if len(zeroidx) == data.shape[0]:
-                    continue # pp had no sensors in label
-                
-                if len(zeroidx) > 0:
-                    data = np.delete(data, np.array(zeroidx),axis=0)
-                    flip = np.delete(flip, np.array(zeroidx),axis=0)
-                
-                # PCA
-                tc = _pca_flip(flip, data)
-                
-                # add it to the dictionary
-                label_trfs[label][feature].append(tc)
-                
+        if len(features) == 0:
+            continue # no significant features or no data
+        
+        # get the model that contains these features
+        mdl = RFEATURES[' '.join(sorted(features))]
+        
         # run a one-sample permutation test
         for feat in features:
             
-            # only when we have more than 2 pps
-            if len(label_trfs[label][feat]) <= 2:
-                continue
+            # get the model that contains these features
+            mdl = RFEATURES[' '.join(sorted(features))]
         
-            # make sure dimensions are correct (nsubj, samples)
-            ltcs = np.vstack(label_trfs[label][feat])
-            T, clusters, pvals, H0 = permutation_cluster_1samp_test(ltcs,
-                                                                    threshold = None, # p = 0.05
+            # get the data for this model, feature, and label
+            tmp_trf = [src_trfs[mdl][i][feat][idx,:] for i,_ in enumerate(SUBJECTS)]
+            tmp_trf = np.array([tc for tc in tmp_trf if not all(tc) == 0]) # remove time-courses that are all zero
+        
+            if len(tmp_trf) == 0:
+                # for some unclear reason, no participant had data in this parcel
+                print('no data', l.name, feat)
+                continue
+                
+            # only when we have more than 2 pps
+            if tmp_trf.shape[0] <= 2:
+                continue
+            
+            T, clusters, pvals, H0 = permutation_cluster_1samp_test(tmp_trf,
+                                                                    threshold=None, # p = 0.05
                                                                     stat_fun=None, # corresponds to stats.ttest_1samp_no_p
-                                                                    n_permutations=1000,
+                                                                    n_permutations=10000,
                                                                     tail = 0) # both sides
             
-            label_results[label][feature] = (T, clusters, pvals, H0)
+            label_results[label][feat] = (T, clusters, pvals, H0)
             
-    with open(f'{RES_PATH}/{band}-TRFs.pkl', 'wb') as f:
-        pickle.dump(label_trfs,f)
+  #  with open(f'{RES_PATH}/{band}-TRFs.pkl', 'wb') as f:
+   #     pickle.dump(label_trfs,f)
     
     with open(f'{RES_PATH}/{band}-TRFs-clusters.pkl','wb') as f:
         pickle.dump(label_results, f)
@@ -551,7 +463,7 @@ for band in ['gamma', 'delta', 'theta']:
             T, clusters, pvals, H0 = permutation_cluster_1samp_test(ltcs,
                                                                     threshold = None, # p = 0.05
                                                                     stat_fun=None, # corresponds to stats.ttest_1samp_no_p
-                                                                    n_permutations=1000,
+                                                                    n_permutations=10000,
                                                                     tail = 0) # both sides
             
             label_results[label][feature] = (T, clusters, pvals, H0)

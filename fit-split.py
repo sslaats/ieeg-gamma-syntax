@@ -324,7 +324,7 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
                             pickle.dump(TRF_model, f)
                             
                         # store the reconstruction accuracies and the chosen alpha value
-                        np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-R.npy', R_model)
+                     #   np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-R.npy', R_model)
                         np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-alpha.npy', best_alpha)
                         np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-R2', R2_model)
         
@@ -342,13 +342,13 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
                 
             
             all_rand_betas = []
-            all_rand_rvals = []
+       #     all_rand_rvals = []
             all_rand_r2 = []
             
             for rangi in range(100):
                 
                 rand_betas = []
-                rand_rvals = []
+        #        rand_rvals = []
                 rand_r2 = []
                 
                 random_model = f'{model}_random_{rangi}'
@@ -427,12 +427,12 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
                     scores = np.diag(np.corrcoef(yhat[:, :], ytest, rowvar=False), k=info['nchan'])
                 
                     rand_betas.append(betas)
-                    rand_rvals.append(scores)
+          #          rand_rvals.append(scores)
                     rand_r2.append(r2_scores)
                 
                 # concatenate and take mean
-                scores = np.asarray(rand_rvals) # epochs,sensors
-                scores = np.mean(scores, axis=0)
+       #         scores = np.asarray(rand_rvals) # epochs,sensors
+        #        scores = np.mean(scores, axis=0)
                 
                 betas = np.asarray(rand_betas)
                 coef = np.mean(betas[:, int(fit_intercept):, :],axis=0)
@@ -442,13 +442,13 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
                 R2_model = np.mean(R2_model, axis=0)
                 
                 all_rand_betas.append(coef)
-                all_rand_rvals.append(scores)
+           #     all_rand_rvals.append(scores)
                 all_rand_r2.append(R2_model)
                 
             # save the output
             
-            with open(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-R.pkl', 'wb') as f:
-                pickle.dump(all_rand_rvals, f)
+       #     with open(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-R.pkl', 'wb') as f:
+        #        pickle.dump(all_rand_rvals, f)
                 
             with open(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-R2.pkl', 'wb') as f:
                 pickle.dump(all_rand_r2, f)

@@ -15,8 +15,10 @@ from mne.label import label_sign_flip
 from mne.source_estimate import _pca_flip
 from joblib import Memory, Parallel, delayed
 import tqdm
+from sklearn.metrics import r2_score
 
 from ieegTRFs.config import *
+from ieegTRFs.utils import lag_matrix
 
 memory = Memory(location=".joblib_cache", verbose=0)
 
@@ -212,6 +214,8 @@ def _label_trf(subject, coef, lbl, surface_info, src, trans,
     
     coef: mne.EvokedArray()
     """    
+    coef.info = surface_info
+    
     # map into source space
     stc = mne.stc_near_sensors(coef,
                                trans,
@@ -228,7 +232,7 @@ def _label_trf(subject, coef, lbl, surface_info, src, trans,
                                         src=src_to,
                                         mode=mode,
                                         allow_empty=True,
-                                        verbose=False)[0]
+                                        verbose=False)
     
     if mode == None:
 
@@ -266,13 +270,16 @@ def _random_trf(subject, coef, lbl, surface_info, src, trans,
                 
 def extract_label_trf(subject, band, model, lbl, 
                       surface_info, src, trans, morph, src_to, 
-                      mode, take, features, tmin=-0.1, is_random=False):
+                      mode, take, features, tmin=-0.1, is_random=False, verbose=False):
     """
     extracts the trf for a given label/subject/band
     """
-    if features == None:
-        raise ValueError('Supply features. Cannot extract label TRF without features')
+#    if features == None:
+ #       raise ValueError('Supply features. Cannot extract label TRF without features')
     
+    if verbose:
+        print(f'Extracting TRFs for {len(lbl)} labels / {len(features)} features')   
+ 
     label_trfs = dict.fromkeys(features)
     TRF_model = load_trf(subject, band, model, is_random)
                     
@@ -303,6 +310,96 @@ def extract_label_trf(subject, band, model, lbl,
         
     return label_trfs    
             
-            
+def fit_random_trfs(rng, model, resultsdir, subject, band, alphamethod,
+                    best_alpha, oldft, epochs, feature_df, lags, info, fit_intercept):
+    
+    all_rand_betas = []
+    all_rand_r2 = []
+     
+    for rangi in rng:
+         
+         rand_betas = []
+         rand_r2 = []
+     
+         # get names for random features
+         features = oldft.copy()[:-2]
+         for ft in oldft[-2:]:
+             randft = ft.split('_')[:2] + ['random', str(rangi)]
+             features.append('_'.join(randft))
+             
+         for i, test_epoch in enumerate(list(epochs)):        
+                                
+             # get the mean and standard deviation of the OTHER
+             # epochs
+             train_epochs = epochs.copy()
+             train_epochs = train_epochs.drop(i, verbose=False)
+             
+             ymean = np.mean(np.concatenate([np.squeeze(ep.data) for ep in train_epochs],axis=1),axis=-1,keepdims=True)
+             ystd = np.std(np.concatenate([np.squeeze(ep.data) for ep in train_epochs],axis=1),axis=-1, keepdims=True)
+             
+             xmean = feature_df.loc[feature_df['epoch'] != i][features].mean()
+             xstd = feature_df.loc[feature_df['epoch'] != i][features].std()
+             
+             del train_epochs
+                                                         
+             # set up the covariance matrix
+             XtX = np.zeros((len(lags)*len(features) + int(fit_intercept), len(lags)*len(features) + int(fit_intercept)))
+             Xty = np.zeros((len(lags)*len(features) + int(fit_intercept), info['nchan']))
+             
+             for j, train_epoch in enumerate(list(epochs)):
+                 if np.ndim(train_epoch) > 2:
+                     train_epoch = np.squeeze(train_epoch)
+                     
+                  # set up lag matrix
+                  # use the training mean and std to z-score
+                 epoch_ft = np.array((feature_df.loc[feature_df['epoch'] == j, features] - xmean) / xstd)
+                 
+                 X = lag_matrix(epoch_ft, lags)
+                 nan_rows = np.isnan(X.mean(1))
+                 
+                 # remove the NaN rows
+                 X = X[~nan_rows]
+                 
+                 if fit_intercept:
+                     X = np.hstack([np.ones((X.shape[0],1)),X])
+                     
+                 # z score using the training mean and std
+                 y = ((train_epoch - ymean) / ystd).T
+                 y = y[~nan_rows]
+                                             
+                 if j == i:
+                     # we have created the test X
+                     ytest = y.copy()
+                     Xtest = X.copy()
+                     
+                 else:
+                     XtX += X.T @ X
+                     Xty += X.T @ y
+                      
+              # compute TRFs
+             u, s, v = np.linalg.svd(XtX, full_matrices=False) 
+             
+             # get the coefficients
+             betas = (u @ np.diag(1/(s+best_alpha))) @ v @ Xty
+
+             yhat = Xtest @ betas # shape: len of (samples, channels)     
+             
+             # calculate R2
+             r2_scores = r2_score(ytest, yhat[:,:], multioutput='raw_values')
+             rand_betas.append(betas)
+             rand_r2.append(r2_scores)
+         
+         # concatenate and take mean
+         betas = np.asarray(rand_betas)
+         coef = np.mean(betas[:, int(fit_intercept):, :],axis=0)
+         coef = coef.reshape(len(lags), len(features), -1)
+         
+         R2_model = np.asarray(rand_r2) # epochs,sensors
+         R2_model = np.mean(R2_model, axis=0)
+         
+         all_rand_betas.append(coef)
+         all_rand_r2.append(R2_model)       
+        
+    return (all_rand_r2, all_rand_betas)
      
     
