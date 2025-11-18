@@ -207,3 +207,12 @@ def complex_correlation(true_phase, y_pred_sin, y_pred_cos):
  
     # Return squared magnitude (R² analogue)
     return np.abs(r_complex) ** 2
+
+def _rgb(x, y, z):
+    """Transform x, y, z values into RGB colors.
+    CODE FROM MNE.
+    """
+    rgb = np.array([x, y, z]).T
+    rgb -= rgb.min(0)
+    rgb /= np.maximum(rgb.max(0), 1e-16)  # avoid div by zero
+    return rgb

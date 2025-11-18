@@ -107,16 +107,10 @@ with open(f'{LOG_PATH}/{subject}-fit-random-split-log.txt', opening) as logfile:
             # we parallelize by 10
             ranges = np.array_split(range(1000), 10)
             
-            start = time()
-            
             randresults = Parallel(n_jobs=10, prefer='threads')(delayed(fit_random_trfs)(
                 rng, model, resultsdir, subject, band, alphamethod,
                 best_alpha, features.copy(), epochs.copy(), feature_df, lags, info, fit_intercept
                 ) for rng in ranges)
-            
-            end = time()
-            
-            dur = end-start
             
             # unwind the lists
             randr2 = [rr[0] for rr in randresults]

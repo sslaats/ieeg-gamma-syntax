@@ -75,7 +75,8 @@ for sub in SUBJECTS:
     
     # get the MRI
     x = nib.load(os.path.join(f'{subjects_dir}/sub-{subject}', 'mri', 'orig.mgz'))
-    vox_coords = np.round(mne.transforms.apply_trans(np.linalg.inv(x.affine), coords)).astype(int)
+        
+    vox_coords = mne.transforms.apply_trans(np.linalg.inv(x.affine), coords)
     ras_coords = mne.transforms.apply_trans(x.header.get_vox2ras_tkr(), vox_coords)
     ras_coords = ras_coords / 1000
     
@@ -88,10 +89,10 @@ for sub in SUBJECTS:
     # save the trans and the info for later
     # NB: the info file will always show 'delta' frequency range!
     mne.io.write_info(f'{DATA_PATH}/derivatives/preprocessed/sub-{subject}-surface-info.fif', info)
-    mne.write_trans(f'{DATA_PATH}/derivatives/preprocessed/sub-{subject}-trans.fif', identity_trans, overwrite=True)
+   # mne.write_trans(f'{DATA_PATH}/derivatives/preprocessed/sub-{subject}-trans.fif', identity_trans, overwrite=False)
     
     # create a source space for the participant
-    src = mne.setup_source_space(subject, 
-                                 subjects_dir=subjects_dir)
+    src = mne.setup_source_space(subject,  
+                               subjects_dir=subjects_dir)
     src.save(f'{subjects_dir}/{subject}/ico6-src.fif')
     

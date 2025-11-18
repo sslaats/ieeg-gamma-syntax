@@ -35,7 +35,7 @@ import tqdm
 from tqdm_joblib import tqdm_joblib
 
 # %% settings
-bands = ['nelson-gamma', 'hilbert-gamma'] #['delta', 'theta', 'gamma']
+bands = ['nelson-gamma', 'delta', 'theta'] #['delta', 'theta', 'gamma']
 mode = None
 take = None
 
@@ -139,7 +139,7 @@ for band in bands:
             
         # do the t-tests on the random outcomes in parallel
         testresults = Parallel(n_jobs=12, prefer='threads')(delayed(rvals_split_against_random)(
-            results, all_randvals, randi, band, parcel, model, subs) for randi in range(100))
+            results, all_randvals, randi, band, parcel, model, subs) for randi in range(1000))
         
         all_band_results.append(testresults)
 

@@ -12,6 +12,6 @@ source activate mne
 
 cd /home/users/s/slaats/Documents/code/ieeg-gamma-syntax/
 
-python ./fit-split-random.py $SLURM_ARRAY_TASK_ID
+python ./fit-split-random-serial.py $SLURM_ARRAY_TASK_ID
 
 

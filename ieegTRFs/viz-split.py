@@ -72,7 +72,6 @@ for band in bands:
     # get colors corresponding to values
     colors = sm.to_rgba(values_for_cmap)
 
-
     # create a proper mapping
     colordict = {t:color for t,color in zip(values_for_cmap,colors)}
     bcol = 'white'

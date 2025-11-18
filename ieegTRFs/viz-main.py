@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pickle
 import mne
+import scipy
 
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
@@ -53,7 +54,7 @@ norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
 sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
 
 # %% 
-for band in ['nelson-gamma', 'hilbert-gamma']:     # 'delta', 'theta', 'gamma',
+for band in ['nelson-gamma', 'delta', 'theta']:
     if take != None:
         df = pd.read_csv(f'{RES_PATH}/{band}-rvals-{coeftype}coef-tvalues-{str(mode)}-{take}-R2.csv')
     else:
@@ -132,8 +133,20 @@ for band in ['nelson-gamma', 'hilbert-gamma']:     # 'delta', 'theta', 'gamma',
         fig.savefig(f'{FIG_PATH}/{band}-rvals-{coeftype}coef-tvalues-{str(mode)}-R2.svg')
         
  # %% the TRFs
+src_to = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-src.fif')
+RFEATURES = {' '.join(sorted(values[3:])): key for key,values in FEATURES.items()}
+ 
 for band in ['nelson-gamma', 'delta', 'theta']:
     
+    if band == 'nelson-gamma':
+        multiply = 150000
+    else:
+        multiply = 100000
+    
+    # load the rvals
+    df_rtvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-tvalues-{str(mode)}-R2.csv')
+    
+    # load the trfs
     with open(f'{RES_PATH}/{band}-trfs-src.pkl', 'rb') as f:
         src_trfs = pickle.load(f)
     
@@ -201,8 +214,8 @@ for band in ['nelson-gamma', 'delta', 'theta']:
                     # here, we plot the time-courses
                     # we try the grand average +- SEM first
                     # we have to scale the values to be visible on the figure
-                    sem = scipy.stats.sem(tmp_trf, axis=0) * 100000
-                    mn = np.mean(tmp_trf, axis=0) * 100000
+                    sem = scipy.stats.sem(tmp_trf, axis=0) * multiply
+                    mn = np.mean(tmp_trf, axis=0) * multiply
                     ax.plot(x_line + x, np.zeros(len(x_line))+y, linewidth = 0.3, color='black')
                     ax.plot(100*[x_line[0]+x], np.linspace(-20, 20, 100)+y, linewidth=0.3, color='black')
                     ax.plot(x_line + x, mn + y, linewidth=0.7, color='tomato')

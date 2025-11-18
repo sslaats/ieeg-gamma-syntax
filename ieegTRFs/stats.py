@@ -55,6 +55,67 @@ def _permute_lmer(df, features=['surprisal', 'entropy', 'bottomup', 'topdown'],
         return fit_perm
     except:
         return None
+    
+def _permute_ols(df, features=['surprisal', 'entropy', 'bottomup', 'topdown'],
+                  fmla='rvalue ~ surprisal + entropy + bottomup + topdown'):
+    
+    df_perm = permute_within_subjects(df, features)
+    
+    try:
+        fit_perm = smf.ols(fmla, df_perm).fit()
+        return fit_perm
+    except:
+        return None
+    
+def ols_permutation_test(df, fmla='rvalue ~ surprisal + entropy + bottomup + topdown',
+                          n_permutations=1000, features=['surprisal', 'entropy', 'bottomup', 'topdown']):
+    """
+    computes a permutation test for an OLS model.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Data for analysis.
+    fmla : str, optional
+        Formula for the MixedLM. The default is 'rvalue ~ surprisal + entropy + bottomup + topdown'.
+    groups : str, optional
+        Groups for random intercept. The default is 'subject'.
+    n_permutations : int, optional
+        Number of permutations. The default is 1000.
+    features : list of str, optional
+        The features to obtain t- and p-values for. The default is ['surprisal', 'entropy', 'bottomup', 'topdown'].
+
+    Returns
+    -------
+    observed_t : pd.Series 
+        t-value from the MixedLM for each feature
+    p_values : pd.Series
+        p-value obtained from permutation for each feature
+    null_distribution: dict
+        t-values obtained by permuting
+    """
+    # fit the model
+    mdf = smf.ols(fmla, data=df).fit(disp=False)
+    observed_t = mdf.tvalues
+    coef = mdf.params
+    
+    # gather t-values in dict
+    #null_distribution = {term: [] for term in observed_t.index}
+    
+    fit_perms = Parallel(n_jobs=12, prefer='threads')(delayed(_permute_ols)(
+        df, features, fmla)
+        for _ in tqdm.tqdm(range(n_permutations)))
+    
+    null_distribution = {term: [f.tvalues.get(term, np.nan) for f in fit_perms] for term in observed_t.index}
+        
+    p_values = {}
+       
+    for term, values in null_distribution.items():
+        values = np.array(values)
+        obs = observed_t[term]
+        p_values[term] = two_sided(values, obs, n_permutations)
+            
+    return coef, observed_t, pd.Series(p_values), null_distribution
 
 def lmer_permutation_test(df, fmla='rvalue ~ surprisal + entropy + bottomup + topdown', groups='subject',
                           n_permutations=1000, features=['surprisal', 'entropy', 'bottomup', 'topdown']):
