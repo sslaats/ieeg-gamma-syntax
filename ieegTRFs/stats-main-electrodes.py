@@ -33,7 +33,6 @@ feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
 # %% load the surface info and trans & create src if necessary
 surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
 
-
 #%% Load all r-values at the channel level
 # feature matrix
 feat_dict = dict.fromkeys(FEATURES)
@@ -133,4 +132,3 @@ for band in ['nelson-gamma', 'delta', 'theta']:
     channel_df = pd.DataFrame(channel_df)
     channel_df.to_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')    
     
-# %%

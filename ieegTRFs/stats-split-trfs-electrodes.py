@@ -21,37 +21,19 @@ from ieegTRFs.utils import lag_span
 import matplotlib.pyplot as plt
 from scipy.stats import percentileofscore
 
-#%% helper function
-def crosscorrelate_split_trfs(high_trf, low_trf):
-    lags_xcorr = correlation_lags(len(high_trf), len(low_trf), mode='same')
-    
-    # standardize the input
-    high_trf = scipy.stats.zscore(high_trf, axis=0, ddof=0)
-    low_trf = scipy.stats.zscore(low_trf, axis=0, ddof=0)
-    
-    # perform correlation for every participant
-    xcorr = np.array([correlate(hi, lo, mode='same') for hi,lo in zip(high_trf, low_trf)])
-    
-    # scale by number of time-points
-    n = len(high_trf)
-    xcorr /= n
-        
-    mean_xcorr = np.mean(xcorr, axis=0)
-    
-    # take the most frequent peak
-    peaks = find_peaks(mean_xcorr, height=0)
-    if len(peaks[0]) == 0:
-        return None, xcorr, mean_xcorr, lags_xcorr # no peaks
-    
-    if len(peaks[0]) > 1:
-        # more than one peak, find the highest one
-        max_idx = list(peaks[1]['peak_heights']).index(max(peaks[1]['peak_heights']))
-        peak = peaks[0][max_idx]
-    else:
-        peak = int(np.squeeze(peaks[0]))
-        
-    return peaks[0], xcorr, mean_xcorr, lags_xcorr
-        
+from ieegTRFs.utils import _rgb
+
+electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
+src = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
+
+# all used vertices
+used_verts = np.concatenate([elec['vert'].values for _,elec in electrode_positions.items()])
+vertidx = np.array([list(src[0]['vertno']).index(v) for v in used_verts])
+locs = src[0]['rr'][used_verts]
+x,y,z = locs.T
+
+colors = _rgb(x,y,z)
+color_dict = {v: tuple(c) for v,c in zip(used_verts, colors)}
 
 # %% plot some TRFs separately
 for band in ['delta', 'nelson-gamma', 'theta']:
@@ -166,24 +148,7 @@ for band in ['delta', 'nelson-gamma', 'theta']:
                 # sorted by ch_name
                 fig.savefig(f'{FIG_PATH}/split-trfs/{band}-{ch_row["split_type"]}-{ch_row["ch_name"]}-{subject}-rand.svg')
                 
-
-# %% now we plot them together
-from ieegTRFs.utils import _rgb
-
-electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
-src = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
-
-# all used vertices
-used_verts = np.concatenate([elec['vert'].values for _,elec in electrode_positions.items()])
-vertidx = np.array([list(src[0]['vertno']).index(v) for v in used_verts])
-locs = src[0]['rr'][used_verts]
-x,y,z = locs.T
-
-colors = _rgb(x,y,z)
-color_dict = {v: tuple(c) for v,c in zip(used_verts, colors)}
-
 # %% let's create a little brain with the correct colors
-
 fig,ax=plt.subplots(figsize=(4,5))
 
 brain = mne.viz.Brain(
@@ -217,9 +182,7 @@ ax.imshow(img)
 ax.set_axis_off()
 fig.savefig(f'{FIG_PATH}/electrode_positions_fsaverage-rgb.svg')   
 
-
 # %%
-
 for band in ['delta', 'nelson-gamma', 'theta']:
     
     fig,axes=plt.subplots(nrows=4,ncols=2, figsize=(9,12))
@@ -331,5 +294,7 @@ for band in ['delta', 'nelson-gamma', 'theta']:
                 # sorted by ch_name
           #      fig.savefig(f'{FIG_PATH}/split-trfs/{band}-{ch_row["split_type"]}-{ch_row["ch_name"]}-{subject}-rand.svg')
                 
-                
+
+
+
 

@@ -12,11 +12,25 @@ import scipy
 import mne
 from ieegTRFs.config import *
 from ieegTRFs.ieeg import load_rvals, load_trf
+from ieegTRFs.utils import _rgb
 
 from scipy.stats import percentileofscore
 
 # %% 
 surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
+
+electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
+src = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
+
+# all used vertices
+used_verts = np.concatenate([elec['vert'].values for _,elec in electrode_positions.items()])
+vertidx = np.array([list(src[0]['vertno']).index(v) for v in used_verts])
+locs = src[0]['rr'][used_verts]
+x,y,z = locs.T
+
+colors = _rgb(x,y,z)
+color_dict = {v: tuple(c) for v,c in zip(used_verts, colors)}
+
 # %%
 for band in ['delta', 'nelson-gamma', 'theta']:
     
@@ -241,6 +255,110 @@ for band in ['delta', 'nelson-gamma', 'theta']:
         elif viz_method == 'electrodes':
             fig.savefig(f'{FIG_PATH}/{band}-rvals-split-electrodes-fsaverage.svg')
             
-# %% using the csv file
+# %% now with sensor position colors
+save=True
 
+for band in ['delta', 'nelson-gamma', 'theta']:
+       
+    df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-split-electrodes-R2.csv')
+    
+    # add split type column
+    # create a column with the split type
+    df_band['split_type'] = np.zeros((len(df_band)))
+    for model in df_band['model'].unique():
+        # get the split features present in the model
+        split_type = FEATURES_SPLIT[model][-1:][0].split('_')
+        split_type = '-'.join([split_type[0],split_type[-1]])
         
+        df_band.loc[df_band['model']==model, 'split_type'] = [split_type]*len(df_band.loc[df_band['model']==model])
+
+    # create frame
+    fig,axes=plt.subplots(ncols=5, figsize=(12,6), width_ratios=[1,1,1,1,0.07])
+        
+    for ax, split_type in zip(axes, ['topdown-surprisal', 'bottomup-surprisal', \
+                                         'topdown-entropy', 'bottomup-entropy']):
+    
+         # visualization
+        brain = mne.viz.Brain(
+            'fsaverage',
+            "lh",
+            "inflated",
+            subjects_dir=subjects_dir,
+            cortex='gainsboro',
+            alpha=1,
+            background="white",
+            views=['lateral', 'medial'],
+            size=(1600, 3200),
+            title=split_type,
+            silhouette=True)
+
+        brain.add_annotation('aparc', borders=True, color='white')
+        
+        used_verts = []
+        for subject in SUBJECTS:
+            ch_names = surface_infos[subject].ch_names
+                    
+            df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['split_type'] == split_type)]
+                
+            # get the locations 
+            electrodes = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') 
+            
+            # loop over the channels
+            for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
+                
+                coord = electrodes.loc[electrodes['ch_name'] == ch_name, 'vert'].values[0] # get the one vertex
+                
+                # get value
+                value = df_ft.loc[df_ft['ch_name'] == ch_name, 'percentile'].values
+                pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
+                
+                if pval <= 0.05:
+                    alpha = 1
+                    scale = 0.9 # get color using vertex
+                    color=color_dict[coord]
+                    
+                else:
+                    alpha = 0.5
+                    scale = 0.2
+                    color='black'
+                
+                if len(value) == 0:
+                    # bad electrode
+                    continue
+                
+                # ensure all electrodes are visible
+                if coord in used_verts:
+                    if pval > 0.05:
+                        continue # no need to plot an electrode that is already in use if no effect
+                    
+                    else:
+                        coord += 1
+                
+                brain.add_foci(coord, hemi='lh', 
+                               color=color, alpha=alpha, 
+                               scale_factor=scale,
+                               coords_as_verts=True
+                               )
+            
+                used_verts.append(coord)
+                
+        brain.show_view(row=1, elevation=130)
+        img=brain.screenshot()
+        brain.close()
+        
+        ax.imshow(img)
+        ax.set_axis_off()
+        ax.set_title(split_type)
+    
+    # plot colorbar
+    plt.colorbar(sm, cax=axes[-1], label='percentile', shrink=0.5)
+    plt.suptitle(f'{band}')
+    plt.tight_layout()
+    
+    if save:
+        if viz_method == 'source':
+            fig.savefig(f'{FIG_PATH}/{band}-rvals-split-src-fsaverage.svg')
+    
+        elif viz_method == 'electrodes':
+            fig.savefig(f'{FIG_PATH}/{band}-rvals-split-electrodes-fsaverage-rgb.svg')
+# %% plot the differences with rgb colors
