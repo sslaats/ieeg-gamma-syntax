@@ -22,6 +22,7 @@ from matplotlib.lines import Line2D
 import seaborn as sns
 
 from ieegTRFs.config import *
+from ieegTRFs.ieeg import load_trf
 
 save = True
 
@@ -425,9 +426,14 @@ for band in ['nelson-gamma', 'delta', 'theta']: #'nelson-gamma', 'delta', 'theta
                 pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
                 
                 if pval <= 0.05:
-                    alpha = 1
-                    scale = 0.5# get color
-                    color=colordict[value[0]]
+                    alpha=1
+                    color=colordict[value[0]] # get color
+                        
+                    if value < 0:
+                        scale = 0.6
+                    else:
+
+                        scale = 0.8 
                     
                 else:
                     alpha = 1
@@ -1052,7 +1058,6 @@ x,y,z = locs.T
 colors = _rgb(x,y,z)
 color_dict = {v: tuple(c) for v,c in zip(used_verts, colors)}
 
-
 not_in_best_model = {}
 
 for band in ['nelson-gamma', 'delta', 'theta']: #'nelson-gamma', 'delta', 'theta', 
@@ -1112,6 +1117,93 @@ for band in ['nelson-gamma', 'delta', 'theta']: #'nelson-gamma', 'delta', 'theta
     plt.suptitle(band)
     plt.tight_layout()    
     fig.savefig(f'{FIG_PATH}/{band}-main-trfs-rgb.svg')
+    
+#%% visualize the main effects for top-down and bottom-up in 'shared' electrodes
+from ieegTRFs.utils import _rgb
+
+electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
+src = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
+
+# all used vertices
+used_verts = np.concatenate([elec['vert'].values for _,elec in electrode_positions.items()])
+vertidx = np.array([list(src[0]['vertno']).index(v) for v in used_verts])
+locs = src[0]['rr'][used_verts]
+x,y,z = locs.T
+
+colors = _rgb(x,y,z)
+color_dict = {v: tuple(c) for v,c in zip(used_verts, colors)}
+
+not_in_best_model = {}
+
+#%%
+import scipy
+win = scipy.signal.windows.gaussian(128, std=0.075*128)
+
+for band in ['nelson-gamma', 'delta', 'theta']: #'nelson-gamma', 'delta', 'theta', 
+
+    not_in_best_model[band] = []
+
+    fig,axes = plt.subplots(nrows=2, figsize=(6,6), sharex=True, sharey=True)
+    ax_dict = {'topdown': axes[0],
+               'bottomup': axes[1]}
+    
+    df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
+    
+    # find the positive & significant values
+    # but only those that are significant for bottom-up and top-down
+    signi = df_band.loc[(df_band['pvalue'] <= 0.05)&(df_band['tvalue'] > 0)&(df_band['feature'].isin(['topdown', 'bottomup']))]
+    
+    # loop over the subjects
+    for subject in signi['subject'].unique():
+        
+        subj = signi.loc[signi['subject'] == subject]
+        elec = electrode_positions[subject]
+        
+        for ch_name in subj['ch_name'].unique():
+            
+            ch_data = subj.loc[subj['ch_name'] == ch_name]
+            
+         #   if len(ch_data) < 2:
+          #      continue # sensor does not encode both
+                
+           # else:
+            model = ch_data['best_model'].values[0]
+
+            trf = load_trf(subject, band, model)
+        
+            for feature in ['topdown', 'bottomup']:
+                
+                try:
+                    data = trf[feature].data
+                except KeyError:
+                    not_in_best_model[band].append([subject, model, feature])
+                    continue
+                
+                ax = ax_dict[feature]
+                               
+                ch_ix = trf.info['ch_names'].index(ch_name)
+                vert = elec.loc[elec['ch_name'] == ch_name, 'vert'].values[0]
+                
+                dt = trf[feature].data[ch_ix,:]
+                
+                if band == 'nelson-gamma':
+                    
+                    # convolve with a gaussian window of 75 ms
+                    dt = np.apply_along_axis(np.convolve, 0, dt, win, 'same')
+                
+                color = color_dict[vert]
+                ax.axhline(y=0, color='grey', ls='--', lw=1, alpha=0.5, zorder=0)
+                ax.set_xmargin(0)
+                ax.plot(trf.times, dt, color=color, lw=2, alpha=0.5)
+                ax.set_xlabel('Time (s)')
+                ax.set_ylabel('Coef (a.u.)')
+                ax.set_title(feature)
+
+    
+    sns.despine()
+    plt.suptitle(band)
+    plt.tight_layout()    
+   # fig.savefig(f'{FIG_PATH}/{band}-main-trfs-rgb.svg')
     
     
     

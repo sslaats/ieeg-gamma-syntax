@@ -92,7 +92,6 @@ for band in ['delta', 'nelson-gamma', 'theta']:
                 # significance bar: if t >= np.percentile(t_rand, 95)
                 sign_mask = np.array([True if (diff[i] >= np.percentile(rand_diff[i,:], 97.5)) or (diff[i] <= np.percentile(rand_diff[i,:], 2.5))  else np.nan for i,_ in enumerate(trf.times)],dtype=float)
                
-                
                 ##### latency changes #####
                 # cross-correlation
                 lags_xcorr = correlation_lags(len(high), len(low), mode='same')
