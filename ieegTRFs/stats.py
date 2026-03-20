@@ -35,6 +35,7 @@ def two_sided(null_distribution, observed, n_permutations):
     pvalues_greater = (np.sum(cmps_greater, axis=0) + 1.) / (n_permutations + 1.)
     
     pvalues = np.minimum(pvalues_less, pvalues_greater) * 2
+    pvalues = np.clip(pvalues, 0, 1)
     return pvalues
 
 def permute_within_subjects(df, features=['surprisal', 'entropy', 'bottomup', 'topdown']):

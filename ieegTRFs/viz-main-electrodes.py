@@ -358,7 +358,7 @@ for band in ['delta', 'theta', 'nelson-gamma']: #'nelson-gamma',
             
 
 # %% visualize the effects for each feature on fsaverage using the csv file
-for band in ['nelson-gamma', 'delta', 'theta']: #'nelson-gamma', 'delta', 'theta', 
+for band in ['nelson-gamma']: #'nelson-gamma', 'delta', 'theta', 
     
     df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
     
@@ -479,7 +479,7 @@ for band in ['nelson-gamma', 'delta', 'theta']: #'nelson-gamma', 'delta', 'theta
         plt.tight_layout()
         
         if save: 
-            fig.savefig(f'{FIG_PATH}/{band}-rvals-pcoef-electrodes.svg')
+            fig.savefig(f'{FIG_PATH}/{band}-rvals-pcoef-electrodes-2.svg')
 
 # %% visualize the reconstruction accuracy for the smallest and largest model
 # and their difference

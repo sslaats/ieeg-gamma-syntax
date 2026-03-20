@@ -16,13 +16,16 @@ import os
 lexfeat = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/lexicalfeatures.csv')
 syntfeat = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/syntacticfeatures.csv')
 
-lexfeat[['bottomup', 'topdown', 'leftcorner']] = syntfeat[['bottomup', 'topdown', 'leftcorner']]
+# add wordorder
+syntfeat['wordorder']=np.hstack([np.array(range(1,len(syntfeat.loc[syntfeat['sentence_id']==sent_id])+1)) for sent_id in syntfeat['sentence_id'].unique()])
+
+lexfeat[['wordorder', 'bottomup', 'topdown', 'leftcorner']] = syntfeat[['wordorder', 'bottomup', 'topdown', 'leftcorner']]
 
 predictors = lexfeat.copy()
 del lexfeat, syntfeat
 
 # %% remove the unneccesary columns
-features = ['wf', 'surprisal', 'entropy', 'bottomup', 'topdown', 'leftcorner']
+features = ['wf', 'wordorder','surprisal', 'entropy', 'bottomup', 'topdown', 'leftcorner']
 
 included = predictors[features]
 
@@ -61,12 +64,12 @@ for item in bars.get_xticklabels():
 sns.despine()
 fig.tight_layout()
 
-fig.savefig('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/vif-withleftcorner.svg')
+fig.savefig('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/vif-withleftcorner-wordorder.svg')
 
 print('COMPLETE VIF:', np.diagonal(total_inv))
 
 # %% without leftcorner
-features = ['wf', 'surprisal', 'entropy', 'bottomup', 'topdown']
+features = ['wf', 'wordorder', 'surprisal', 'entropy', 'bottomup', 'topdown']
 
 included = predictors[features]
 
@@ -105,6 +108,6 @@ for item in bars.get_xticklabels():
 sns.despine()
 fig.tight_layout()
 
-fig.savefig('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/vif-noleftcorner.svg')
+fig.savefig('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/vif-noleftcorner-wordorder.svg')
 
 print('COMPLETE VIF:', np.diagonal(total_inv))

@@ -31,7 +31,7 @@ feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
 #mne.datasets.fetch_hcp_mmp_parcellation(subjects_dir=subjects_dir, verbose=True)
 
 # %% load the surface info and trans & create src if necessary
-surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
+#surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
 
 #%% Load all r-values at the channel level
 # feature matrix
@@ -91,9 +91,10 @@ from ieegTRFs.stats import ols_permutation_test
 
 skipped_sensors = []
 
-for band in ['nelson-gamma', 'delta', 'theta']:
+for band in ['nelson-gamma']: #, 'delta', 'theta']:
     
     df_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
+    df_rvals[['surprisal', 'entropy', 'bottomup', 'topdown']] = df_rvals[['surprisal', 'entropy', 'bottomup', 'topdown']].astype('category')
     
     channel_df = []
     
@@ -115,13 +116,13 @@ for band in ['nelson-gamma', 'delta', 'theta']:
                 #res = smf.ols(formula='rvalue ~ surprisal + entropy + bottomup + topdown', data=elecdf).fit()
                 coef, t_obs, pvals, t_null = ols_permutation_test(elecdf)
                 
-                for ft in feats:
+                for ft in ['surprisal[T.1.0]', 'entropy[T.1.0]', 'bottomup[T.1.0]', 'topdown[T.1.0]']:
             
                     channel_df.append({'subject': subject,
                                        'band': band,
                                        'ch_name': electrode,
                                        'best_model': best_model,
-                                       'feature': ft,
+                                       'feature': ft[:-7],
                                        'coef': coef[ft],
                                        'tvalue': t_obs[ft],
                                        'pvalue': pvals[ft]})

@@ -18,7 +18,6 @@ from scipy.stats import percentileofscore
 
 # %% 
 surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
-
 electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
 src = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
 

@@ -150,6 +150,8 @@ for band, enumbers in n_dict.items():
     
     
 # %%find all combinations and their numbers to see if it coincides with the calculations
+from scipy.stats._resampling import two_sided
+
 ft_map = {'surprisal': 0,
           'entropy': 1,
           'bottomup': 2,
@@ -242,20 +244,7 @@ for band, enumbers in n_dict.items():
 
         print(f'{", ".join([i for i in combi])}: RAND: m. {np.round(np.mean(counts), decimals=0)}, std. {np.round(np.std(counts), decimals=0)}, OBS: {np.round(obs,2)} (p = {np.round(pval, decimals=4)}), {direc}{sign}')
         band_distributional_combicount[band] = distributional_combicount
-        
-        # now we also do some checks of observed ratios in the data
-        # first: sensitivity to both syntax and probability given the number of co-occurring sensors
-        # at least two sensors
-        filt = [np.sum(prm, axis=1) >= 2 for prm in perms]
-        shared = [sum(f) for f in filt]
-        
-        # one of probability and one of syntax
-        syn_prob_filt = [[any([p == 1 for p in prm[i,[0,1]]])&any([p == 1 for p in prm[i,[2,3]]]) for i in range(prm.shape[0])] for prm in perms] # perms_sub
-        syn_prob = [sum(f) for f in syn_prob_filt]
-        
-        rand_ratio = [b/s for b,s in zip(syn_prob, shared)]
-        
-        
+    
         
     print()
 
@@ -291,6 +280,34 @@ for band, permutation_results in band_distributional_combicount.items():
         sign = ''
         
     print(f'Ratio for prob+syntax / all shared electrodes: TRUE: {np.round(observed_ratio, decimals=4)} RAND: {np.round(np.mean(null_ratios),decimals=4)}, {np.round(pvalue, decimals=5)}{sign}')
+    
+    # combinations: syntax/probability vs syntax/syntax and probability/probability
+    # relative to all shared electrodes
+    tmp = [x for n,x in permutation_results.items() if len(n) >= 1]
+    
+    # take the sums
+    Nsens = [sum([x[prm_ix] for x in tmp]) for prm_ix in range(n_perm)]
+    
+    # get the share of both features
+    tmp = [x for n,x in permutation_results.items() if (len(n) > 1)&(any([ft in ['surprisal','entropy'] for ft in n]))&(any([ft in ['bottomup','topdown'] for ft in n]))]
+    Nboth = [sum([x[prm_ix] for x in tmp]) for prm_ix in range(n_perm)]
+      
+    null_ratios = [b/s for b,s in zip(Nboth, Nsens)]      
+    
+    obsNshared = n_dict[band]['n_total'] - n_dict[band]['n_single']
+    obsNsens = n_dict[band]['n_total']
+    
+    # now we get the observed ratio
+    observed_ratio = obsNshared/obsNsens
+    
+    # THIS RATIO IS NOT DIFFERENT FROM WHAT WAS TO BE EXPECTED GIVEN THE NUMBER OF SIGNIFICANT ELECTRODES
+    pvalue = two_sided(np.array(null_ratios), observed_ratio, n_perm)
+    if pvalue <= 0.05:
+        sign = '*'
+    else:
+        sign = ''
+        
+    print(f'Ratio for prob+syntax / all sensitive electrodes: TRUE: {np.round(observed_ratio, decimals=4)} RAND: {np.round(np.mean(null_ratios),decimals=4)}, {np.round(pvalue, decimals=5)}{sign}')
     
     # what about ratio of overlap top-down and bottom-up given presence of both
     tmp = [x for n,x in permutation_results.items() if 'bottomup' in n or 'topdown' in n]

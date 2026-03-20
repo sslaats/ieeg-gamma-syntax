@@ -44,6 +44,26 @@ FEATURES = {"main_null":["envelope","onset","wf"],
             "main_distributional_topdown_bottomup":["envelope","onset","wf","surprisal","entropy","bottomup","topdown"]
             }
 
+
+FEATURES_WO = {"wo_null":["envelope","onset","wf", "wordorder"],
+            "wo_surprisal":["envelope","onset","wf", "wordorder","surprisal"],
+            "wo_entropy":["envelope","onset","wf", "wordorder","entropy"],
+            "wo_distributional":["envelope","onset","wf", "wordorder","surprisal","entropy"],
+            "wo_topdown":["envelope","onset","wf", "wordorder","topdown"],
+            "wo_bottomup":["envelope","onset","wf", "wordorder","bottomup"],
+            "wo_topdown_bottomup":["envelope","onset","wf", "wordorder","bottomup","topdown"],
+            "wo_surprisal_topdown":["envelope","onset","wf", "wordorder","surprisal","topdown"],
+            "wo_surprisal_bottomup":["envelope","onset","wf", "wordorder","surprisal","bottomup"],
+            "wo_surprisal_topdown_bottomup":["envelope","onset","wf", "wordorder","surprisal","bottomup","topdown"],
+            "wo_entropy_topdown":["envelope","onset","wf", "wordorder","entropy","topdown"],
+            "wo_entropy_bottomup":["envelope","onset","wf", "wordorder","entropy","bottomup"],
+            "wo_entropy_topdown_bottomup":["envelope","onset","wf", "wordorder","entropy","bottomup","topdown"],
+            "wo_distributional_topdown":["envelope","onset","wf", "wordorder","surprisal","entropy","topdown"],
+            "wo_distributional_bottomup":["envelope","onset","wf", "wordorder","surprisal","entropy","bottomup"],
+            "wo_distributional_topdown_bottomup":["envelope","onset","wf", "wordorder","surprisal","entropy","bottomup","topdown"]
+            }
+
+
 # we fit all possible split models and evaluate per parcel according to
 # the features that contributed to that parcel
 # for every model, we also fit the 1000 split features

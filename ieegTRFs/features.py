@@ -132,13 +132,17 @@ word_onsets = pd.concat(dfs)
 word_onsets.to_csv(f'{STIM_PATH}/lexicalfeatures.csv')
 
 # %% we turn these into time courses - not z-scored
-features = ["envelope","onset","wf","surprisal","entropy","bottomup","topdown", "leftcorner"]
+features = ["envelope","onset","wf","wordorder", "surprisal","entropy","bottomup","topdown", "leftcorner"]
 lexical = {ft: [] for ft in features}
 lexical['epoch'] = []
 
 lexfeat = pd.read_csv(f'{STIM_PATH}/lexicalfeatures.csv')
 syntfeat = pd.read_csv(f'{STIM_PATH}/syntacticfeatures.csv')
-lexfeat[['bottomup', 'topdown', 'leftcorner']] = syntfeat[['bottomup', 'topdown', 'leftcorner']]
+
+# %%
+syntfeat['wordorder']=np.hstack([np.array(range(1,len(syntfeat.loc[syntfeat['sentence_id']==sent_id])+1)) for sent_id in syntfeat['sentence_id'].unique()])
+
+lexfeat[['wordorder', 'bottomup', 'topdown', 'leftcorner']] = syntfeat[['wordorder', 'bottomup', 'topdown', 'leftcorner']]
 del syntfeat
 
 win = scipy.signal.windows.gaussian(128, std=0.015*128)
@@ -197,7 +201,7 @@ for ft,ax in zip(features, axes):
 sns.despine()
 plt.tight_layout()
 
-fig.savefig(f'{FIG_PATH}/features_zscored.svg')
+fig.savefig(f'{FIG_PATH}/features_zscored_wordorder.svg')
 
 # %% z-score the features and save
 lexical_df.update(lexical_df[features].apply(stats.zscore))

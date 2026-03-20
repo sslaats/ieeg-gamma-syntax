@@ -26,7 +26,7 @@ suitable = suitable.iloc[np.where(suitable['participant_id']!='sub-09')]
 
 # %% print participant information
 txt = f'In the analysis, we include {len(suitable)} adults ({min(suitable["age"])} \
-- {max(suitable["age"])} years old, mean {np.round(np.mean(suitable["age"]), decimals=2)}; \
+- {max(suitable["age"])} years old, mean {np.round(np.mean(suitable["age"]), decimals=2)}, sd {np.round(np.std(suitable["age"]), decimals=2)}; \
 {len(suitable.loc[suitable["sex"] == "F"])} women).'
     
 print(txt)
