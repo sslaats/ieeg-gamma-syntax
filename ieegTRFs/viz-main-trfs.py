@@ -13,7 +13,7 @@ import scipy
 from ieegTRFs.config import *
 from ieegTRFs.stats import lmer_permutation_test
 from ieegTRFs.ieeg import load_rvals, load_trf
-from ieegTRFs.utils import _rgb
+from ieegTRFs.utils import _rgb, lag_span
 import mne
 import statsmodels.formula.api as smf
 import seaborn as sns
@@ -24,6 +24,10 @@ import tqdm
 import imageio.v3 as iio
 
 import matplotlib.colors as mcolors
+from mpl_toolkits.axes_grid1.axes_divider import make_axes_locatable
+from matplotlib.lines import Line2D
+
+times = lag_span(-0.1, 1.0, 128) / 128
 
 surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
 electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
@@ -39,16 +43,28 @@ def check_plotted_verts(coord=int(), plotted_coords=list()):
         return check_plotted_verts(coord,plotted_coords)
     else:
         return coord
-        
 
 #%% settings
-# Part 1: Reconstruction accuracy values
 feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
+band = 'nelson-gamma'
+
+# good nelson-gamma settings: peak_window_time = 0.100; prominence = True, number_of_verts = 5, peak_space_s = 0.05, smooth = True, vlim = 0.002
+# (good?) delta settings:peak_window_time = 0.100; prominence = True, number_of_verts = 5, peak_space_s = 0.05, smooth = False, vlim = 0.002
+    
+peak_window_time = 0.100 # seconds; size of the window to search for neighboring electrodes peaking
+peak_window = np.round(peak_window_time*128) # samples
+prominence=True
+number_of_verts = 5 # how many neighboring vertices should peak within a 100-ms window?
+peak_space_s = 0.05 # seconds
+smooth = True # do we want to smooth the signal yes/no? Smooths with 50ms window
+
+vlim = 0.002 # for plotting the coefficients on the brain
+
+# load the reconstruction accuracy values
+df_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
+
 feature_trfs = {ft: [] for ft in feats}
 feature_trfs_id = {ft: [] for ft in feats}
-
-smooth = True
-absval = True
 
 # temporal smoothing window with a std of 50 milliseconds
 raw_win = scipy.signal.windows.gaussian(128, std=0.05*128)
@@ -75,20 +91,22 @@ electrode_df['b'] = colors[:,2]
 
 electrode_df.reset_index(inplace=True)
 
-# %% loading all the TRFs etc
-band = 'nelson-gamma'
-df_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
-
+# loading all the TRFs etc
+# use the R2-values to extract the time-courses
 fig,axes = plt.subplots(nrows=4, figsize=(6,9),sharex=True,sharey=True)
 for ft,ax in zip(feats,axes):
     ax.margins(x=0)
     ax.set_title(ft)
     
 all_coefs = []
+
+feats_per_electrode = {} # this dictionary collects the model that has all the significant features
     
 for subject in SUBJECTS:
     subdf = df_rvals.loc[df_rvals['subject']==subject]
     sublocs = electrode_df.loc[electrode_df['subject'] == subject]
+    
+    feats_per_electrode[subject] = {}
     
     for electrode in subdf['ch_name'].unique():
         # get xyz from electrode positions
@@ -100,9 +118,13 @@ for subject in SUBJECTS:
         # significant features
         signi_feats = elecdf.loc[(elecdf['coef']>0)&(elecdf['pvalue'] <= 0.05), 'feature'].values
         
-        # get the model that has only the significant features
-        model = [mdl for mdl,features in FEATURES.items() if sorted(features[3:]) == sorted(signi_feats)][0]
+        # store the features in a separate dictionary for later
+        feats_per_electrode[subject][electrode] = list(signi_feats)
         
+        # get the model that has only the significant features
+        model = [mdl for mdl,features in FEATURES.items() if sorted(features[3:]) == sorted(signi_feats)][0]   
+
+        # load the TRF itself
         trf = load_trf(subject, band, model, is_random=False)
         
         for feature in elecdf['feature'].unique():
@@ -115,7 +137,7 @@ for subject in SUBJECTS:
                     try:
                         evok = trf[feature]
                     except KeyError:
-                        print(f'{feature} not present in best model {best_model} for sensor {electrode} of subject {subject}')
+                        print(f'{feature} not present in best model {model} for sensor {electrode} of subject {subject}')
                         print(elecdf.loc[elecdf['feature'] == feature, 'coef'].values)
                         
                     ch_trf = evok.copy().pick([electrode])
@@ -130,11 +152,9 @@ for subject in SUBJECTS:
                     axes[ix].plot(ch_trf.times, ch_trf.data[0,:], color=color, lw=1, alpha=0.4)
 
                     all_coefs.append(ch_trf.data)
-                    
-# %% create a coefficient color mapping
+                            
+# create a coefficient color mapping for the brain plots
 all_coefs = np.squeeze(np.hstack(all_coefs))
-
-vlim = 0.002
 
 # Setting up the colormap
 cmap = plt.get_cmap('seismic')
@@ -153,7 +173,8 @@ coef_colors = sm.to_rgba(values_for_cmap)
 # create a proper mapping
 coef_colordict = {t:color for t,color in zip(values_for_cmap,coef_colors)}
 
-# %% per feature, get the peaks and throughs; find out which lags have many peaks
+# %% peak plot per feature
+# per feature, get the peaks and troughs; find out which lags have many peaks
 allpeaks = pd.DataFrame(columns=['feature', 'subject', 'ch_name', 'peak', 'prominence', 'peak_type'])
 
 for feature,trfs in feature_trfs.items():
@@ -196,7 +217,7 @@ allpeaks['peak'] = pd.to_numeric(allpeaks['peak'])
 allpeaks['prominence'] = pd.to_numeric(allpeaks['prominence'])
 allpeaks.drop(columns='index',inplace=True)
             
-# %% for each feature, mark the peaks with 30% highest prominence
+# for each feature, mark the peaks with 30% highest prominence
 allpeaks['count'] = np.zeros(len(allpeaks)).astype(bool)
 
 for feature in allpeaks['feature'].unique():
@@ -204,54 +225,9 @@ for feature in allpeaks['feature'].unique():
     featdf = allpeaks.loc[allpeaks['feature'] == feature]
     cutoff = np.quantile(featdf['prominence'].values, 0.7)
     allpeaks.loc[allpeaks['feature'] == feature, 'count'] = featdf['prominence'] >= cutoff
-    
-# %%
-tmpfts = ['bottomup']
 
-for ft in tmpfts:
-    fig,ax=plt.subplots()
-    ax.set_xmargin(0)
-    ax.set_title(ft)
-    
-    peak_collector = []
-    
-    for ix in range(len(feature_trfs[ft])):
-        tmp_trf = feature_trfs[ft][ix]
-        
-        ch_name = tmp_trf.info['ch_names'][0]
-        subj = tmp_trf.info['subject_info']['his_id']
-        
-        if smooth:
-            pks = allpeaks.loc[(allpeaks['feature'] == ft)&(allpeaks['subject']==subj)&(allpeaks['ch_name']==ch_name), 'peak'].values
-            
-        else:
-            pks = allpeaks.loc[(allpeaks['feature'] == ft)&(allpeaks['subject']==subj)&(allpeaks['ch_name']==ch_name)&(allpeaks['count']==True), 'peak'].values
-        
-        ax.plot(np.squeeze(tmp_trf.data))
-        for pk in pks:
-            ax.axvline(pk, color='grey', ls='-', alpha=0.05, zorder=0)
-            peak_collector.append(pk)
-            
-    # count them
-    countpeaks = {}
-    for pk in set(peak_collector):
-        nr = sum(np.array(peak_collector)==pk)
-        countpeaks[pk] = nr
-        
-    print(countpeaks)
-
-# %% let's create a distance matrix of all electrodes on fsaverage per feature
+# let's create a distance matrix of all electrodes on fsaverage per feature
 # FIRST, we create a matrix of time,vertices for all locations
-import ieegTRFs; times = ieegTRFs.utils.lag_span(-0.1, 1.0, 128) / 128
-
-from mne.source_estimate import spatio_temporal_src_adjacency
-
-peakmatrix = np.zeros((len(times),len(electrode_df)))
-peak_window_time = 0.100 # seconds
-peak_window = np.round(peak_window_time*128) # samples
-prominence=True
-number_of_verts = 10
-
 locations = electrode_df[['x', 'y', 'z']]
 
 # different adjacency matrix
@@ -262,13 +238,10 @@ dist_matrix = scipy.spatial.distance.squareform(dists)
 threshold = np.quantile(dists, 0.1)
 adj_matrix = (dist_matrix < threshold).astype(int)
 
-#%% this is where we plot the peaks
-from mpl_toolkits.axes_grid1.axes_divider import make_axes_locatable
-from matplotlib.lines import Line2D
+feature_masks = {}
 
-tmpfts = feats.copy() #['bottomup']
-
-for ft in tmpfts: 
+# this is where we plot the peaks
+for ft in feats: 
     # now we can loop over the TRFs
     # first, we create the reversed mapping of the feature trfs
     # so we only have to do this once
@@ -361,7 +334,13 @@ for ft in tmpfts:
                         pv_ix = pv[0]
                         cluster_mask[np.array(pk_window),pv_ix] = 1
              
-    fig,ax=plt.subplots(nrows=2, figsize=(9,5), gridspec_kw={'height_ratios':[0.4,1]})
+    feature_masks[ft] = cluster_mask
+    
+    #%%
+    
+    plt.rcParams['font.size'] = 14
+    
+    fig,ax=plt.subplots(nrows=2, figsize=(18,10), gridspec_kw={'height_ratios':[0.4,1]})
     
     # create a brain
     brain = mne.viz.Brain(
@@ -397,8 +376,8 @@ for ft in tmpfts:
         
         else:
             plot_mask = data * mask       
-            ax[1].plot(times, data, lw=1, alpha=0.3, color=electrode_df.iloc[vert_i][['r', 'g', 'b']])
-            ax[1].plot(times, plot_mask, lw=3, alpha=0.8, color=electrode_df.iloc[vert_i][['r', 'g', 'b']])
+            ax[1].plot(times, data, lw=2, alpha=0.3, color=electrode_df.iloc[vert_i][['r', 'g', 'b']])
+            ax[1].plot(times, plot_mask, lw=6, alpha=0.8, color=electrode_df.iloc[vert_i][['r', 'g', 'b']])
         
     zero_mask = np.nan_to_num(cluster_mask)
     
@@ -406,7 +385,7 @@ for ft in tmpfts:
     masked_data_mean = np.mean(abs(trf_array * zero_mask), 1)
     
     # and then extract peaks from this
-    highest = np.array(scipy.signal.find_peaks(masked_data_mean)[0],dtype=int)
+    highest = np.array(scipy.signal.find_peaks(masked_data_mean, distance=int(peak_space_s*128))[0],dtype=int)
     
     if len(highest) > 6:
         
@@ -437,7 +416,7 @@ for ft in tmpfts:
     ax_divider = make_axes_locatable(ax[0])
     
     for hindex,sample in enumerate(highest):        
-        ax[1].axvline(times[sample], alpha=0.5, lw=1, color='grey', zorder=0, ls=':')
+        ax[1].axvline(times[sample], alpha=0.5, lw=2, color='grey', zorder=0, ls=':')
         
         # add an axis for each peak
         if hindex == 0:
@@ -483,7 +462,7 @@ for ft in tmpfts:
         
         img = brain.screenshot()
         cax.imshow(img)
-        cax.set_title(f'{np.round(times[sample],3)}s', fontsize='xx-small')
+        cax.set_title(f'{np.round(times[sample],3)}s')
         cax.set_axis_off()
         
     brain.close()
@@ -503,19 +482,142 @@ for ft in tmpfts:
         braincoord = transFigure.transform(ax[0].transData.transform([xbrain,ybrain]))
 
         line = Line2D((linecoord[0],braincoord[0]),(linecoord[1],braincoord[1]),
-                                       transform=fig.transFigure, linewidth=1, linestyle='dotted',
+                                       transform=fig.transFigure, linewidth=2, linestyle='dotted',
                                        color='grey', alpha=0.5)
         fig.lines.append(line)
         
     ax[1].set_xlabel('time (s)')
     ax[1].set_ylabel('coef. (a.u.)')
-    plt.suptitle(ft)
-    sns.despine()            
-        
-    fig.savefig(f'{FIG_PATH}/{band}-{ft}-TRF-win{peak_window_time*1000}-nverts{number_of_verts}-smooth{smooth}-prom{prominence}.svg')
     
-# %% 
+    for spine in ['bottom','left']:
+        ax[1].spines[spine].set_linewidth(2)
+    
+    #ax[1].tick_params(axis='both')
+    plt.suptitle(ft)
+    sns.despine()         
+        
+  #  fig.savefig(f'{FIG_PATH}/{band}-{ft}-TRF-win{peak_window_time*1000}-nverts{number_of_verts}-smooth{smooth}-prom{prominence}.svg')
+    
+#%%
 
+# Fixing random state for reproducibility
+np.random.seed(19680801)
+
+plt.subplot(211)
+plt.imshow(np.random.random((100, 100)))
+plt.subplot(212)
+plt.imshow(np.random.random((100, 100)))
+
+plt.subplots_adjust(bottom=0.1, right=0.8, top=0.9)
+cax = plt.axes((0.85, 0.1, 0.075, 0.8))
+plt.colorbar(cax=cax)
+
+plt.show()
+
+# %% visualize the electrodes that encode multiple features 
+# temporary
+feature_color_map = {'entropy': 'yellow',
+                     'surprisal': 'red',
+                     'bottomup': 'pink',
+                     'topdown':'blue'}
+
+all_combs = []
+for subject in SUBJECTS:
+    
+    for electrode,subft in feats_per_electrode[subject].items():
+        if len(subft) >= 2:
+        
+            combi = '_'.join(subft)
+            all_combs.append((combi, subft))
+        else:
+            continue
+
+possible_combs = list(set([c[0] for c in all_combs]))
+combis = {c: {ft: [] for ft in fts} for c,fts in all_combs}
+
+#%% 
+for subject in SUBJECTS:
+    
+    for electrode,subft in feats_per_electrode[subject].items():
+        
+        if len(subft) == 0:
+            continue
+        
+        elif len(subft) >= 2:
+            
+            combi = '_'.join(subft)
+        
+            for ft in subft:
+                
+                all_trfs_ft = feature_trfs_id[ft]
+                for trf_info in all_trfs_ft:
+                    if (trf_info[0] == subject)&(trf_info[1] == electrode):
+                        # this is the right one
+                        combis[combi][ft].append(trf_info)
+                        
+                    else:
+                        continue
+                
+#%%    
+
+# let's also show where they are
+
+for combi,combifts in combis.items():
+    
+    fig,ax=plt.subplots(nrows=len(combifts),sharex=True,sharey=True,
+                        figsize=(6, len(combifts)*2))    
+    
+    for ix,(ft,trfs) in enumerate(combifts.items()):
+        ax[ix].set_title(ft)    
+        ax[ix].set_xmargin(0)
+        
+        for tr in trfs:
+            ax[ix].plot(times, np.squeeze(tr[-1].data), color=electrode_df.loc[(electrode_df['subject']==tr[0])&(electrode_df['ch_name']==tr[1]), ['r','g','b']].values)
+                        
+    plt.suptitle(', '.join(list(combifts.keys())))
+    sns.despine()
+    plt.tight_layout()
+
+                
+
+
+
+
+
+# %%
+#tmpfts = ['bottomup']
+
+#for ft in tmpfts:
+ #   fig,ax=plt.subplots()
+  #  ax.set_xmargin(0)
+   # ax.set_title(ft)
+    
+    #peak_collector = []
+    
+    #for ix in range(len(feature_trfs[ft])):
+     #   tmp_trf = feature_trfs[ft][ix]
+        
+      #  ch_name = tmp_trf.info['ch_names'][0]
+       # subj = tmp_trf.info['subject_info']['his_id']
+        
+        #if smooth:
+         #   pks = allpeaks.loc[(allpeaks['feature'] == ft)&(allpeaks['subject']==subj)&(allpeaks['ch_name']==ch_name), 'peak'].values
+            
+        #else:
+         #   pks = allpeaks.loc[(allpeaks['feature'] == ft)&(allpeaks['subject']==subj)&(allpeaks['ch_name']==ch_name)&(allpeaks['count']==True), 'peak'].values
+        
+        #ax.plot(np.squeeze(tmp_trf.data))
+        #for pk in pks:
+         #   ax.axvline(pk, color='grey', ls='-', alpha=0.05, zorder=0)
+          #  peak_collector.append(pk)
+            
+    # count them
+    #countpeaks = {}
+    #for pk in set(peak_collector):
+     #   nr = sum(np.array(peak_collector)==pk)
+      #  countpeaks[pk] = nr
+        
+    #print(countpeaks)
         
 
 #%% plot the channels that have multiple features
