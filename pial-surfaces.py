@@ -20,3 +20,5 @@ for subject in SUBJECTS:
 src_to = mne.setup_source_space('fsaverage', 
                                 subjects_dir=subjects_dir)
 src_to.save(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
+
+#%%

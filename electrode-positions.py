@@ -15,6 +15,7 @@ import mne_bids
 from scipy.spatial import cKDTree
 
 from ieegTRFs.config import *
+import matplotlib.pyplot as plt
 
 
 #%%  helper functions
@@ -62,13 +63,11 @@ pial_fsav = nib.freesurfer.read_geometry(f'{subjects_dir}/fsaverage/surf/lh.pial
 sphr_fsav_ = nib.freesurfer.read_geometry(f'{subjects_dir}/fsaverage/surf/lh.sphere')
 
 # settings
-method = 'spheres' # options: 'spheres', 'weighted-spheres', 'morph' [not implemented]
-
+method = 'morph'  # options: 'spheres', 'weighted-spheres', 'morph' 
 
 if method == 'morph':
     transes = {subject: mne.read_trans(f'{DATA_PATH}/derivatives/preprocessed/{subject}-trans.fif') for subject in SUBJECTS}
     source_spaces = {subject: mne.read_source_spaces(f'{subjects_dir}/{subject}/ico6-pial-src.fif', verbose=False) for subject in SUBJECTS}
-
 
     # create a source space for fsaverage (this takes a while)
     if os.path.isfile(f'{subjects_dir}/fsaverage/ico6-src.fif'):
@@ -92,13 +91,58 @@ if method == 'morph':
          for subject in SUBJECTS
      }
 
-# %% mapping using the source spaces instead of the pial surfaces
-method = 'morph'
+#%% CUT FROM VIZ-MAIN-ELECTRODES ###
+#####################################
+# NEEDS ADJUSTMENT ##################
+#####################################
 
+# individual electrode locations
+for sub_idx, subject in enumerate(SUBJECTS):
+        
+    # load electrode positions
+    method = 'spheres'
+    electrodes = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-snap-electrode-coordinates-{method}.csv')   
+    coords = electrodes[['x', 'y', 'z']]
+    
+    #ecog_chs = [ch for ch in surface_infos[subject]['chs']] # if ch['kind'] == mne.io.constants.FIFF.FIFFV_ECOG_CH]
+    #coords = np.array([ch['loc'][:3] for ch in ecog_chs]) * 1000
+    
+    # apply identity trans
+    
+
+    # visualize it for each participant
+    brain = mne.viz.Brain(
+        subject,
+        "lh",
+        "pial",
+        subjects_dir=subjects_dir,
+        cortex="classic",
+        alpha=0.6,
+        background="white",
+        views=['lateral', 'medial'],
+        size=(800, 1600),
+        title=subject,
+        silhouette=True
+    )
+    brain.add_foci(coords, hemi='lh', color='blue', scale_factor=0.3)
+    brain.show_view(row=1,elevation=130)
+    img = brain.screenshot()
+    brain.close()
+
+    fig,ax=plt.subplots(figsize=(6,8))
+    ax.imshow(img)
+    ax.set_axis_off()
+    ax.set_title(f'{subject}',fontsize='xx-large')
+    plt.tight_layout()
+#    fig.savefig(f'C:/users/slaats/Documents/project2-ieeg-gamma/electrode-positions/{subject}-electrodes-snapped-{method}.jpg')
+   # fig.savefig(f'{FIG_PATH}/{subject}/{subject}-electrodes-{method}.svg')
+
+
+# %% mapping using the source spaces instead of the pial surfaces
 for subject in SUBJECTS:
     
+    source_space = source_spaces[subject]
     morph = morphs[subject]
-    
     n_to, n_from = morph.morph_mat.shape
     
     # electrode coordinates
@@ -109,38 +153,146 @@ for subject in SUBJECTS:
     loc_lh = source_spaces[subject][0]['rr'][np.where(source_spaces[subject][0]['inuse'])] * 1000
     loc_rh = source_spaces[subject][1]['rr'][np.where(source_spaces[subject][1]['inuse'])] * 1000
     
- #   vert_lh = source_spaces[subject][0]['vertno'][np.where(source_spaces[subject][0]['inuse'])]
-  #  vert_rh = source_spaces[subject][1]['vertno'][np.where(source_spaces[subject][1]['inuse'])]
+
     
  #   verts_from = np.concatenate(morphs[subject].vertices_from)
     src_coords = np.vstack([loc_lh, loc_rh])
         
-    # snap the electrodes to the pial source space
+    # snap the electrodes to the source space
     snapped_pos, snapped_idx = snap_to_surface(pos, src_coords)
     
-    # visualize it for each participant
-    brain = mne.viz.Brain(
-        'fsaverage',
-        "lh",
-        "inflated",
-        subjects_dir=subjects_dir,
-        cortex="classic",
-        alpha=0.6,
-        background="white",
-        views=['lateral', 'medial'],
-        size=(800, 1600),
-        title=subject,
-        silhouette=True
-    )
+    # snap electrodes to the pial surface directly
+    pial_surf = nib.freesurfer.read_geometry(f'{subjects_dir}/{subject}/surf/lh.pial')
+    pial_pos, pial_idx = snap_to_surface(pos, pial_surf[0])
     
+    # then get the indices of the source pos
+    pial_to_source_pos, pial_to_source_idx = snap_to_surface(pial_pos, src_coords)
+    
+    fig,ax=plt.subplots(ncols=3,nrows=2, figsize=(8,8))
+    for i,(name,source_points, source_ix) in enumerate(zip(['snap to pial','snap to source', 'snap to pial\nsnap to source'],
+                                  [pial_pos, snapped_pos, pial_to_source_pos],
+                                  [pial_idx, snapped_idx, pial_to_source_idx])):
+        
+        native_brain = mne.viz.Brain(
+            subject,
+            'lh',
+            'pial',
+            subjects_dir=subjects_dir,
+            cortex="classic",
+            alpha=0.6,
+            background="white",
+            views=['lateral', 'medial'],
+            size=(800, 1600),
+            title=f'{subject} native',
+            silhouette=True
+        )
+    
+        native_brain.add_foci(source_points, hemi='lh', color='blue', scale_factor=0.4, coords_as_verts=False)
+        native_brain.show_view(row=1,elevation=130)
+        img = native_brain.screenshot()
+        native_brain.close()
+        ax[0,i].imshow(img)
+        ax[0,i].set_axis_off()
+        ax[0,i].set_title(f'native\n({name})')
+        
+        # now for each of those, map to fsaverage
+        fsav_verts = []
+        
+        if name == 'snap to pial': 
+            # impossible currently
+            ax[1,i].text(0.5, 0.5, 'no\nmapping', ha='center')
+            ax[1,i].set_axis_off()
+            continue
+        
+        else:
+            
+            brain = brain = mne.viz.Brain(
+                'fsaverage',
+                'lh',
+                'pial',
+                subjects_dir=subjects_dir,
+                cortex="classic",
+                alpha=0.6,
+                background="white",
+                views=['lateral', 'medial'],
+                size=(800, 1600),
+                title=f'{subject} fsav',
+                silhouette=True
+            )
+            
+            # used vertices
+            vert_lh = source_space[0]['vertno']
+            vert_rh = source_space[1]['vertno']
+            
+            for ch_name, ix, pos in zip(surface_infos[subject]['ch_names'],
+                                        source_ix, source_points):
+                
+                # build a sparse indicator vector with 1 at each chosen vertex
+                src_vec = np.zeros(src_coords.shape[0])
+                src_vec[ix] = 1.0
+                
+                # convert to source-estimate
+                stc = mne.SourceEstimate(data=np.expand_dims(src_vec,axis=1), 
+                                         vertices=[vert_lh, vert_rh],
+                                         subject=subject,
+                                         tmin=0.0, tstep=0.0)
+                
+                # apply the morph map
+                fsav_stc = morph.apply(stc_from=stc)
+                
+               # fsav_stc.plot(subject='fsaverage',
+                #              hemi='lh',
+                 #             subjects_dir=subjects_dir,
+                  #            surface='pial',         
+                   #           time_viewer=False)
+                
+                # morph this one to fsaverage
+             #   fsav_vec = morphs[subject].morph_mat.dot(src_vec)
+                
+                # get the highest values
+                fsav_idx = np.argmax(fsav_stc._data)
+                
+                # get the vertex id for this one 
+                # (should be on the left side; will throw error otherwise)
+                
+                if fsav_idx > len(src_vec)/2:
+                    hemi = 1
+                    fsav_idx -= int(len(src_vec)/2)
+                else:
+                    hemi = 0
+                    
+                vertex_hemi = fsav_stc.vertices[hemi][fsav_idx]
+                
+                # convert back into hemisphere + vertex id
+              #  cum = np.cumsum([0] + [len(v) for v in morph.vertices_to])
+               # hemi = np.searchsorted(cum, fsav_idx, side='right') - 1
+               # offset = fsav_idx - cum[hemi]
+                
+              #  vertex_hemi = morphs[subject].vertices_to[hemi][offset]
+                brain.add_foci(vertex_hemi, hemi='lh', color='blue', scale_factor=0.4, coords_as_verts=True)
+                
+                fsav_verts.append([ch_name, vertex_hemi])
+            
+            img2 = brain.screenshot()
+            brain.close()
+            ax[1,i].imshow(img2)
+            ax[1,i].set_axis_off()
+            ax[1,i].set_title(f'fsaverage\n({name})')
+                
+            fsav_verts = pd.DataFrame(fsav_verts, columns=['ch_name','vert'])        
+        
+    plt.suptitle(subject)
+    plt.tight_layout()
+        
+        #%%
     fsav_verts = []
     
     # find vertices per hemisphere
-    for ch_name, ix in zip(surface_infos[subject]['ch_names'], snapped_idx):
-    
+    for ch_name, ix, pos, pial in zip(surface_infos[subject]['ch_names'], snapped_idx, snapped_pos, pial_pos):
+        
         # build a sparse indicator vector with 1 at each chosen vertex
         src_vec = np.zeros(src_coords.shape[0])
-        src_vec[ix] = 1.0
+
         
         # morph this one to fsaverage
         fsav_vec = morphs[subject].morph_mat.dot(src_vec)
@@ -159,20 +311,42 @@ for subject in SUBJECTS:
         fsav_verts.append([ch_name, vertex_hemi])
 
     fsav_verts = pd.DataFrame(fsav_verts, columns=['ch_name','vert'])        
-    fsav_verts.to_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-{method}.csv')
+ #   fsav_verts.to_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-{method}.csv')
+ 
         
     brain.show_view(row=1,elevation=130)
     img = brain.screenshot()
     brain.close()
-
-    fig,ax=plt.subplots(figsize=(3,4))
-    ax.imshow(img)
-    ax.set_axis_off()
-    ax.set_title(f'{subject}')
+    
+    native_brain.show_view(row=1,elevation=130)
+    native_img = native_brain.screenshot()
+    native_brain.close()
+    
+    native_brain_pial.show_view(row=1,elevation=130)
+    native_img_pial = native_brain_pial.screenshot()
+    native_brain_pial.close()
+    
+    
+    ax[0].imshow(native_img_pial)
+    ax[0].set_axis_off()
+    ax[0].set_title('native\n(snap to pial)')
+    
+    ax[1].imshow(native_img)
+    ax[1].set_axis_off()
+    ax[1].set_title('native\n(snap to source space)')
+    
+    ax[2].imshow(fsav_img)
+    ax[2].set_axis_off()
+    ax[2].set_title('fsaverage\n(source to source)')
+    
+    
+    ax[2].imshow(img)
+    ax[2].set_axis_off()
+    ax[2].set_title('fsaverage\n(source to source)')
+    plt.suptitle(subject)
     plt.tight_layout()
-    fig.savefig(f'{FIG_PATH}/{subject}/{subject}-fsav-electrodes-{method}.svg')
-
-        
+  #  fig.savefig(f'{FIG_PATH}/{subject}/{subject}-fsav-electrodes-{method}.svg')
+      
     
     
 # %% mapping
@@ -200,7 +374,6 @@ for sub_idx, subject in enumerate(SUBJECTS):
     snapped_pts, snapped_idx = snap_to_surface(coords, pial_surf[0])
         
     #### map snapped points to fsaverage space
-    
     if method == 'spheres':
         # cartesian to spherical coordinates
         sphr_subj = cartesian_to_spherical(sphr_surf[0])
@@ -358,42 +531,3 @@ for subject in SUBJECTS:
                   time_viewer=False)
     
 
-#%%
-surface = surface_infos[subject]
-trans = transes[subject]
-
-#%%
-testinfo = mne.preprocessing.ieeg.project_sensors_onto_brain(surface, trans, subject, subjects_dir=subjects_dir,)    
-
-#%%
-# visualization
-brain = mne.viz.Brain(
-    subject,
-    "lh",
-    "pial",
-    subjects_dir=subjects_dir,
-    cortex="classic",
-    alpha=1,
-    background="white",
-    views=['lateral', 'medial'],
-    title='original',
-    silhouette=True)
-    
-brain.add_sensors(surface, trans)
-brain.show_view(row=1, elevation=130)
-
-# %%
-brain = mne.viz.Brain(
-    subject,
-    "lh",
-    "pial",
-    subjects_dir=subjects_dir,
-    cortex="classic",
-    alpha=1,
-    background="white",
-    views=['lateral', 'medial'],
-    title='projected sensors',
-    silhouette=True)
-    
-brain.add_sensors(testinfo, trans)
-brain.show_view(row=1, elevation=130)

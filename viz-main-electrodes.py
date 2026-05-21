@@ -24,7 +24,7 @@ import seaborn as sns
 from ieegTRFs.config import *
 from ieegTRFs.ieeg import load_trf
 
-save = True
+save = False
 
 # individual subject colors
 colors = sns.color_palette('Spectral', len(SUBJECTS))
@@ -49,74 +49,13 @@ morphs = {
  }
 
 
-# %% first: let us do a general check of the reconstruction accuracies.
-bands = ['delta', 'theta', 'nelson-gamma']
-band_colors = {'delta': 'teal',
-               'nelson-gamma': 'goldenrod',
-               'theta': 'crimson'}
-
-band_data = {band: pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv') for band in bands}
-
-fig,ax=plt.subplots(figsize=(10,10),ncols=4,nrows=4)
-
-for ix,model in enumerate(FEATURES.keys()):
-    
-    for band in bands:
-        
-        # load the R-values
-        df_band = band_data[band]
-        
-        ax.flatten()[ix].hist(df_band.loc[df_band['model']==model,'rvalue'].values, bins=np.linspace(-0.025,0.08, num=100), color=band_colors[band],alpha=0.7)
-        ax.flatten()[ix].set_title(model)
-        
-# %% individual electrode locations
-for sub_idx, subject in enumerate(SUBJECTS):
-        
-    # load electrode positions
-    method = 'spheres'
-    electrodes = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-snap-electrode-coordinates-{method}.csv')   
-    coords = electrodes[['x', 'y', 'z']]
-    
-    #ecog_chs = [ch for ch in surface_infos[subject]['chs']] # if ch['kind'] == mne.io.constants.FIFF.FIFFV_ECOG_CH]
-    #coords = np.array([ch['loc'][:3] for ch in ecog_chs]) * 1000
-    
-    # apply identity trans
-    
-
-    # visualize it for each participant
-    brain = mne.viz.Brain(
-        subject,
-        "lh",
-        "pial",
-        subjects_dir=subjects_dir,
-        cortex="classic",
-        alpha=0.6,
-        background="white",
-        views=['lateral', 'medial'],
-        size=(800, 1600),
-        title=subject,
-        silhouette=True
-    )
-    brain.add_foci(coords, hemi='lh', color='blue', scale_factor=0.3)
-    brain.show_view(row=1,elevation=130)
-    img = brain.screenshot()
-    brain.close()
-
-    fig,ax=plt.subplots(figsize=(6,8))
-    ax.imshow(img)
-    ax.set_axis_off()
-    ax.set_title(f'{subject}',fontsize='xx-large')
-    plt.tight_layout()
-    fig.savefig(f'C:/users/slaats/Documents/project2-ieeg-gamma/electrode-positions/{subject}-electrodes-snapped-{method}.jpg')
-   # fig.savefig(f'{FIG_PATH}/{subject}/{subject}-electrodes-{method}.svg')
-
 # %% visualize the reconstruction accuracy for the smallest and largest model
 # and their difference
 title_dict = {'main_null': 'base model',
               'main_distributional_topdown_bottomup': 'full model',
               'difference': 'difference'}
 
-for band in ['theta', 'delta', 'nelson-gamma',]: #'delta', 'theta'
+for band in ['nelson-gamma']:
     
     df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
     
@@ -251,7 +190,7 @@ for band in ['theta', 'delta', 'nelson-gamma',]: #'delta', 'theta'
             
         
 # %% visualize the coefficients effects for each feature
-for band in ['delta', 'theta', 'nelson-gamma']: #'nelson-gamma', 
+for band in ['nelson-gamma']: #'nelson-gamma', 
     
     df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
     raw_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')

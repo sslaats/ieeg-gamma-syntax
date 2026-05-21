@@ -89,10 +89,22 @@ for sub in SUBJECTS:
     # save the trans and the info for later
     # NB: the info file will always show 'delta' frequency range!
     mne.io.write_info(f'{DATA_PATH}/derivatives/preprocessed/sub-{subject}-surface-info.fif', info)
-   # mne.write_trans(f'{DATA_PATH}/derivatives/preprocessed/sub-{subject}-trans.fif', identity_trans, overwrite=False)
+    mne.write_trans(f'{DATA_PATH}/derivatives/preprocessed/sub-{subject}-trans.fif', identity_trans, overwrite=False)
     
     # create a source space for the participant
     src = mne.setup_source_space(subject,  
                                subjects_dir=subjects_dir)
     src.save(f'{subjects_dir}/{subject}/ico6-src.fif')
+
+#%% create a source space with more vertices
+for sub in SUBJECTS:
+    src = mne.setup_source_space(subject, spacing='ico8', surface='pial',
+                               subjects_dir=subjects_dir)
+    src.save(f'{subjects_dir}/{subject}/ico8-src.fif')
+
+#%%
+# also for fsaverage
+fsav_src = mne.setup_source_space('fsaverage', spacing='all', surface='pial',
+                                  subjects_dir=subjects_dir)
+fsav_src.save(f'{subjects_dir}/{subject}/pial-src.fif')
     
