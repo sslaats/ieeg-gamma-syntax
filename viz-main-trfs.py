@@ -29,20 +29,9 @@ from matplotlib.lines import Line2D
 
 times = lag_span(-0.1, 1.0, 128) / 128
 
-surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
-electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
-src = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
-
 pd.options.mode.chained_assignment = None
-#SUBJECTS = np.delete(SUBJECTS, np.where(SUBJECTS == 'sub-09'))
 import matplotlib.pyplot as plt
 
-def check_plotted_verts(coord=int(), plotted_coords=list()):
-    if coord in plotted_coords:
-        coord += 1
-        return check_plotted_verts(coord,plotted_coords)
-    else:
-        return coord
 
 #%% settings
 feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
@@ -61,6 +50,15 @@ filter_type = 'gaussian' # or 'gaussian'
 
 vlim = 0.002 # for plotting the coefficients on the brain
 
+brain_kwargs=dict(cortex='gainsboro',
+                    alpha=1,
+                    background="white",
+                    views=['lateral'],
+                    size=(1600, 1600),
+                    silhouette=True,
+                    units='m')
+
+#%%
 # load the reconstruction accuracy values
 df_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 
@@ -71,26 +69,7 @@ feature_trfs_id = {ft: [] for ft in feats}
 raw_win = scipy.signal.windows.gaussian(128, std=0.05*128)
 win = raw_win / raw_win.sum()
 
-# all used vertices for color mapping and indexing
-# there are only 801 unique vertices in use (out of 1377 electrodes)
-# so vertex index does not work. we must create a dataframe with all electrode positions
-electrode_list = []
-for subj,df in electrode_positions.items():
-    
-    df['subject'] = [subj]*len(df)
-    x,y,z = src[0]['rr'][df['vert'].values].T
-    df['x'] = x
-    df['y'] = y
-    df['z'] = z
-    electrode_list.append(df)
-
-electrode_df = pd.concat(electrode_list)
-colors = _rgb(electrode_df['x'], electrode_df['y'], electrode_df['z'])
-electrode_df['r'] = colors[:,0]
-electrode_df['g'] = colors[:,1]
-electrode_df['b'] = colors[:,2]
-
-electrode_df.reset_index(inplace=True)
+electrode_df = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/electrodes-locs-affine-rgb.csv')
 
 # loading all the TRFs etc
 # use the R2-values to extract the time-courses
@@ -111,7 +90,7 @@ for subject in SUBJECTS:
     
     for electrode in subdf['ch_name'].unique():
         # get xyz from electrode positions
-        vert = sublocs.loc[sublocs['ch_name'] == electrode, 'vert'].values[0]
+        loc = sublocs.loc[sublocs['ch_name'] == electrode, ['x', 'y', 'z']].values[0]
         color = sublocs.loc[sublocs['ch_name'] == electrode, ['r','g', 'b']].values[0]
         
         elecdf = subdf.loc[subdf['ch_name'] == electrode]
@@ -155,7 +134,7 @@ for subject in SUBJECTS:
                         ch_trf.data = dt
                                             
                     feature_trfs[feature].append(ch_trf)
-                    feature_trfs_id[feature].append((subject, electrode, vert, ch_trf))
+                    feature_trfs_id[feature].append((subject, electrode, loc, ch_trf))
                     
                     axes[ix].plot(ch_trf.times, ch_trf.data[0,:], color=color, lw=1, alpha=0.4)
 
@@ -234,7 +213,7 @@ allpeaks.reset_index(inplace=True)
 allpeaks['peak'] = pd.to_numeric(allpeaks['peak'])
 allpeaks['prominence'] = pd.to_numeric(allpeaks['prominence'])
 allpeaks.drop(columns='index',inplace=True)
-            
+
 # for each feature, mark the peaks with 30% highest prominence
 allpeaks['count'] = np.zeros(len(allpeaks)).astype(bool)
 
@@ -256,28 +235,21 @@ dist_matrix = scipy.spatial.distance.squareform(dists)
 threshold = np.quantile(dists, 0.1)
 adj_matrix = (dist_matrix < threshold).astype(int)
 
+# %%
 feature_masks = {}
 
 # this is where we plot the peaks
 for ft in reversed(feats): 
-    # now we can loop over the TRFs
-    # first, we create the reversed mapping of the feature trfs
-    # so we only have to do this once
-        
-    vert_trfs = {}
-    for (subject, ch_name, vert, _) in feature_trfs_id[ft]:
-        vert_trfs[vert] = (subject, ch_name)
-        
     cluster_mask = np.ones((len(times),len(electrode_df))) * np.nan
     trf_array = np.zeros((len(times), len(electrode_df)))
     peakmatrix = np.zeros((len(times), len(electrode_df))) * np.nan
     
     for ix in range(len(feature_trfs[ft])):
-        subj, ch_name, vert, tmp_trf = feature_trfs_id[ft][ix]
+        subj, ch_name, loc, tmp_trf = feature_trfs_id[ft][ix]
         
         sublocs = electrode_df.loc[(electrode_df['ch_name'] == ch_name)&(electrode_df['subject'] == subj)]
             
-        # find the vertex index
+        # find the electrode index in the whole
         vert_idx = electrode_df.loc[(electrode_df['subject'] == subj)&(electrode_df['ch_name'] == ch_name)].index[0]
         
         # add the TRF to the trf_array
@@ -354,10 +326,10 @@ for ft in reversed(feats):
     
     ax[1].set_xmargin(0)
             
-    for vert_i, vert in enumerate(electrode_df['vert']):
+    for elec_i1, elec1 in electrode_df.iterrows():
         
-        data = trf_array[:, vert_i].copy()
-        mask = cluster_mask[:, vert_i].copy()
+        data = trf_array[:, elec_i1].copy()
+        mask = cluster_mask[:, elec_i1].copy()
         
         if np.std(data) == 0.0 and np.sum(data) == 0:
             
@@ -370,8 +342,8 @@ for ft in reversed(feats):
         
         else:
             plot_mask = data * mask       
-            ax[1].plot(times, data, lw=2, alpha=0.3, color=electrode_df.iloc[vert_i][['r', 'g', 'b']])
-            ax[1].plot(times, plot_mask, lw=6, alpha=0.8, color=electrode_df.iloc[vert_i][['r', 'g', 'b']])
+            ax[1].plot(times, data, lw=2, alpha=0.3, color=electrode_df.iloc[elec_i1][['r', 'g', 'b']])
+            ax[1].plot(times, plot_mask, lw=6, alpha=0.8, color=electrode_df.iloc[elec_i1][['r', 'g', 'b']])
         
     zero_mask = np.nan_to_num(cluster_mask)
     
@@ -395,17 +367,12 @@ for ft in reversed(feats):
         brain = mne.viz.Brain(
             'fsaverage',
             "lh",
-            "inflated",
-            subjects_dir=subjects_dir,
-            cortex='gainsboro',
-            alpha=1,
-            background="white",
-            views=['lateral'],
-            size=(1600, 1600),
+            "pial",
             title=ft,
-            silhouette=True)
+            subjects_dir=subjects_dir,
+            **brain_kwargs)
 
-        brain.add_annotation('aparc', borders=True, color='white')
+        #brain.add_annotation('aparc', borders=True, color='white')
         
         ax[1].axvline(times[sample], alpha=0.5, lw=2, color='grey', zorder=0, ls=':')
         
@@ -417,10 +384,10 @@ for ft in reversed(feats):
         
         # get the coefficients for each sensor and plot it onto the brain
         plotted_verts = []
-        for vert_i2, vert2 in enumerate(electrode_df['vert']):
+        for elec_i2, elec2 in electrode_df.iterrows():
             
-            data = trf_array[:, vert_i2].copy()
-            mask = cluster_mask[:, vert_i2].copy()
+            data = trf_array[:, elec_i2].copy()
+            mask = cluster_mask[:, elec_i2].copy()
             
             if np.std(data) == 0.0 and np.sum(data) == 0:
                 
@@ -434,22 +401,19 @@ for ft in reversed(feats):
             coef = data[sample]
 
             if mask[sample] == 1:
-                scale_factor = 0.9
+                scale_factor = 0.7
             else:
-                scale_factor = 0.5
+                scale_factor = 0.3
             
             # here: specify color - use the colordict defined above
             focus_color = coef_colordict[coef]
             
-            vert_for_plot = check_plotted_verts(vert2, plotted_verts)
-            plotted_verts.append(vert_for_plot)
-            
             # add the vert to the image
-            brain.add_foci(vert2, hemi='lh',
+            brain.add_foci(elec2[['x','y','z']].values, hemi='lh',
                            color=focus_color,
                            alpha=1,
                            scale_factor=scale_factor,
-                           coords_as_verts=True)
+                           coords_as_verts=False)
         
         img = brain.screenshot()
         cax.imshow(img)
@@ -494,7 +458,7 @@ for ft in reversed(feats):
     # plot the modulation spectrum of this (smoothed) data
     modfig, modax =  plt.subplots(figsize=(10,10))
     
-    for vert_i, vert in enumerate(electrode_df['vert']):
+    for vert_i, elec3 in electrode_df.iterrows():
         
         data = trf_array[:, vert_i].copy()
         mask = cluster_mask[:, vert_i].copy()
@@ -516,7 +480,7 @@ for ft in reversed(feats):
             else:
                  modax.psd(data, NFFT=128, Fs=128, 
                         color=color, alpha=0.7, lw=2)
-
+                 
     modax.set_title(ft)
     modfig.savefig(f'{FIG_PATH}/{band}-{ft}-TRF-win{peak_window_time*1000}-nverts{number_of_verts}-smooth{smooth}-prom{prominence}-MODULATION.svg')
    
@@ -528,36 +492,26 @@ for ft in reversed(feats):
     brain = mne.viz.Brain(
         'fsaverage',
         "lh",
-        "inflated",
+        "pial",
         subjects_dir=subjects_dir,
-        cortex='gainsboro',
-        alpha=1,
-        background="white",
-        views=['lateral', 'medial'],
-        size=(1600, 3200),
         title=ft,
-        silhouette=True)
+        **brain_kwargs)
 
-    brain.add_annotation('aparc', borders=True, color='white')
+    #brain.add_annotation('aparc', borders=True, color='white')
     
     # loop over the vertices of significant sensors
     for ix in range(len(feature_trfs[ft])):
-        subj, ch_name, vert, tmp_trf = feature_trfs_id[ft][ix]
-        
-        sublocs = electrode_df.loc[(electrode_df['ch_name'] == ch_name)&(electrode_df['subject'] == subj)]
-            
-        # find the vertex index
-        vert = electrode_df.loc[(electrode_df['subject'] == subj)&(electrode_df['ch_name'] == ch_name), 'vert'].values[0]
-        
+        subj, ch_name, loc, tmp_trf = feature_trfs_id[ft][ix]
+                    
         # take the color from the dataframe
         color = electrode_df.loc[(electrode_df['subject'] == subj)&(electrode_df['ch_name'] == ch_name)][['r', 'g', 'b']].values
         
         # add the vert to the image
-        brain.add_foci(vert, hemi='lh',
+        brain.add_foci(loc, hemi='lh',
                        color=color,
                        alpha=1,
                        scale_factor=0.6,
-                       coords_as_verts=True)
+                       coords_as_verts=False)
         
     # make sure we see ventrotemporal cortex
     brain.show_view(row=1,elevation=130) 

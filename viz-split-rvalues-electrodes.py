@@ -15,33 +15,12 @@ from ieegTRFs.ieeg import load_rvals, load_trf
 from ieegTRFs.utils import _rgb
 
 from scipy.stats import percentileofscore
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
 
 # %% 
-surface_infos = {subject: mne.io.read_info(f'{DATA_PATH}/derivatives/preprocessed/{subject}-surface-info.fif') for subject in SUBJECTS} 
-electrode_positions = {subject: pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') for subject in SUBJECTS}
-src = mne.read_source_spaces(f'{subjects_dir}/fsaverage/ico6-pial-src.fif')
-
 # all used vertices for color mapping and indexing
-# there are only 801 unique vertices in use (out of 1377 electrodes)
-# so vertex index does not work. we must create a dataframe with all electrode positions
-electrode_list = []
-for subj,df in electrode_positions.items():
-    
-    df['subject'] = [subj]*len(df)
-    x,y,z = src[0]['rr'][df['vert'].values].T
-    df['x'] = x
-    df['y'] = y
-    df['z'] = z
-    electrode_list.append(df)
-
-electrode_df = pd.concat(electrode_list)
-colors = _rgb(electrode_df['x'], electrode_df['y'], electrode_df['z'])
-electrode_df['r'] = colors[:,0]
-electrode_df['g'] = colors[:,1]
-electrode_df['b'] = colors[:,2]
-
-electrode_df.reset_index(inplace=True)
-
+electrode_df = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/electrodes-locs-affine-rgb.csv')
 plt.rcParams['font.size'] = 22
 
 # %% plot the findings
@@ -90,7 +69,7 @@ for band in ['nelson-gamma']:
         brain = mne.viz.Brain(
             'fsaverage',
             "lh",
-            "inflated",
+            "pial",
             subjects_dir=subjects_dir,
             cortex='gainsboro',
             alpha=1,
@@ -98,13 +77,13 @@ for band in ['nelson-gamma']:
             views=['lateral', 'medial'],
             size=(1600, 3200),
             title=split_type,
-            silhouette=True)
+            silhouette=True,
+            units='m')
 
-        brain.add_annotation('aparc', borders=True, color='white')
+      #  brain.add_annotation('aparc', borders=True, color='white')
         
         used_verts = []
         for subject in SUBJECTS:
-            ch_names = surface_infos[subject].ch_names
                     
             df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['split_type'] == split_type)]
             
@@ -127,7 +106,7 @@ for band in ['nelson-gamma']:
                 
                 if pval <= 0.05:
                     alpha = 1
-                    scale = 0.9 # get color
+                    scale = 0.7 # get color
                     color=colordict[value[0]]
                     
                 else:
@@ -140,21 +119,12 @@ for band in ['nelson-gamma']:
                     continue
                 
                 # get coordinate
-                coord = electrodes.loc[electrodes['ch_name'] == ch_name, 'vert'].values[0] # get the one vertex
-                
-                # ensure all electrodes are visible
-                if coord in used_verts:
-                    if pval > 0.05:
-                        continue # no need to plot an electrode that is already in use if no effect
-                    
-                    else:
-                        coord += 1
+                coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x', 'y', 'z']].values[0] # get the one vertex
                 
                 brain.add_foci(coord, hemi='lh', 
                                color=color, alpha=alpha, 
                                scale_factor=scale,
-                               coords_as_verts=True
-                               )
+                               coords_as_verts=False)
             
                 used_verts.append(coord)
                 
