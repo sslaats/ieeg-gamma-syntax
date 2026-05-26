@@ -18,239 +18,222 @@ from scipy.stats import percentileofscore
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 
-# %% 
+# %% settings
+
 # all used vertices for color mapping and indexing
 electrode_df = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/electrodes-locs-affine-rgb.csv')
 plt.rcParams['font.size'] = 22
 
-# %% plot the findings
+brain_kwargs = dict(cortex ='gainsboro',
+                    alpha=1,
+                    background="white",
+                    views=['lateral', 'medial'],
+                    size=(1600, 3200),
+                    silhouette=True,
+                    units='m')
+
+band = 'nelson-gamma'
 save=True
 
-for band in ['nelson-gamma']:
-       
-    df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-split-electrodes-R2.csv')
-    df_main = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
-    
-    # define color mapping 
-    # Setting up the colormap
-    cmap = plt.get_cmap('seismic')
-    norm = mcolors.Normalize(vmin=0, vmax=100)
+# %% plot the findings
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-split-electrodes-R2.csv')
+df_main = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 
-    # create a scalar mappable
-    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
-    
-    # map the t-values onto the colormap
-    values_for_cmap = [float(t) for t in df_band['percentile'].values]
-    values_for_cmap.sort()
+# define color mapping 
+# Setting up the colormap
+cmap = plt.get_cmap('seismic')
+norm = mcolors.Normalize(vmin=0, vmax=100)
 
-    # get colors corresponding to values
-    colors = sm.to_rgba(values_for_cmap)
-    
-    # create a proper mapping
-    colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+# create a scalar mappable
+sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
 
-    # add split type column
-    # create a column with the split type
-    df_band['split_type'] = np.zeros((len(df_band)))
-    for model in df_band['model'].unique():
-        # get the split features present in the model
-        split_type = FEATURES_SPLIT[model][-1:][0].split('_')
-        split_type = '-'.join([split_type[0],split_type[-1]])
+# map the t-values onto the colormap
+values_for_cmap = [float(t) for t in df_band['percentile'].values]
+values_for_cmap.sort()
+
+# get colors corresponding to values
+colors = sm.to_rgba(values_for_cmap)
+
+# create a proper mapping
+colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+
+# add split type column
+# create a column with the split type
+df_band['split_type'] = np.zeros((len(df_band)))
+for model in df_band['model'].unique():
+    # get the split features present in the model
+    split_type = FEATURES_SPLIT[model][-1:][0].split('_')
+    split_type = '-'.join([split_type[0],split_type[-1]])
+    
+    df_band.loc[df_band['model']==model, 'split_type'] = [split_type]*len(df_band.loc[df_band['model']==model])
+
+# create frame
+fig,axes=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
+    
+for ax, split_type in zip(axes, ['bottomup-surprisal', 'topdown-surprisal', \
+                                     'bottomup-entropy', 'topdown-entropy']):
+
+     # visualization
+    brain = mne.viz.Brain(
+        'fsaverage',
+        "lh",
+        "pial",
+        subjects_dir=subjects_dir,
+        title=split_type,
+        **brain_kwargs)
+
+  #  brain.add_annotation('aparc', borders=True, color='white')
+    
+    used_verts = []
+    for subject in SUBJECTS:
+                
+        df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['split_type'] == split_type)]
         
-        df_band.loc[df_band['model']==model, 'split_type'] = [split_type]*len(df_band.loc[df_band['model']==model])
-
-    # create frame
-    fig,axes=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
+        # get the locations 
+        electrodes = electrode_df[electrode_df['subject']==subject] #pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') 
         
-    for ax, split_type in zip(axes, ['bottomup-surprisal', 'topdown-surprisal', \
-                                         'bottomup-entropy', 'topdown-entropy']):
-    
-         # visualization
-        brain = mne.viz.Brain(
-            'fsaverage',
-            "lh",
-            "pial",
-            subjects_dir=subjects_dir,
-            cortex='gainsboro',
-            alpha=1,
-            background="white",
-            views=['lateral', 'medial'],
-            size=(1600, 3200),
-            title=split_type,
-            silhouette=True,
-            units='m')
-
-      #  brain.add_annotation('aparc', borders=True, color='white')
-        
-        used_verts = []
-        for subject in SUBJECTS:
-                    
-            df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['split_type'] == split_type)]
+        # loop over the channels
+        for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
             
-            # get the locations 
-            electrodes = electrode_df[electrode_df['subject']==subject] #pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') 
+            # check in the main effects if they were not negative
+            tvals = df_main.loc[(df_main['subject'] == subject)&(df_main['ch_name'] == ch_name)&(df_main['feature'].isin(split_type.split('-'))), 'tvalue'].values
             
-            # loop over the channels
-            for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
-                
-                # check in the main effects if they were not negative
-                tvals = df_main.loc[(df_main['subject'] == subject)&(df_main['ch_name'] == ch_name)&(df_main['feature'].isin(split_type.split('-'))), 'tvalue'].values
-                
-                # if any of the t-values is sub-zero, we will skip this electrode
-                if any(tvals < 0):
-                    continue
-                
-                # get value
-                value = df_ft.loc[df_ft['ch_name'] == ch_name, 'percentile'].values
-                pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
-                
-                if pval <= 0.05:
-                    alpha = 1
-                    scale = 0.7 # get color
-                    color=colordict[value[0]]
-                    
-                else:
-                    alpha = 1
-                    scale = 0.3
-                    color=colordict[value[0]]
-                
-                if len(value) == 0:
-                    # bad electrode
-                    continue
-                
-                # get coordinate
-                coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x', 'y', 'z']].values[0] # get the one vertex
-                
-                brain.add_foci(coord, hemi='lh', 
-                               color=color, alpha=alpha, 
-                               scale_factor=scale,
-                               coords_as_verts=False)
+            # if any of the t-values is sub-zero, we will skip this electrode
+            if any(tvals < 0):
+                continue
             
-                used_verts.append(coord)
+            # get value
+            value = df_ft.loc[df_ft['ch_name'] == ch_name, 'percentile'].values
+            pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
+            
+            if pval <= 0.05:
+                alpha = 1
+                scale = 0.8 # get color
+                color=colordict[value[0]]
                 
-        brain.show_view(row=1, elevation=130)
-        img=brain.screenshot()
-        brain.close()
+            else:
+                alpha = 1
+                scale = 0.3
+                color=colordict[value[0]]
+            
+            if len(value) == 0:
+                # bad electrode
+                continue
+            
+            # get coordinate
+            coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x', 'y', 'z']].values[0] # get the one vertex
+            
+            brain.add_foci(coord, hemi='lh', 
+                           color=color, alpha=alpha, 
+                           scale_factor=scale,
+                           coords_as_verts=False)
         
-        ax.imshow(img)
-        ax.set_axis_off()
-        splitter = split_type.split('-')[-1]
-        splitted = split_type.split('-')[0]
-        ax.set_title(f'{splitted}\nsplit by {splitter}')
-    
-    # plot colorbar
-    plt.colorbar(sm, cax=axes[-1], label='percentile', shrink=0.5)
-    plt.tight_layout()
-    
-    if save:
-        fig.savefig(f'{FIG_PATH}/{band}-rvals-split-electrodes-fsaverage.svg')
+            used_verts.append(coord)
             
-# %% now with sensor position colors
-save=False
+    brain.show_view(row=1, elevation=130)
+    img=brain.screenshot()
+    brain.close()
+    
+    ax.imshow(img)
+    ax.set_axis_off()
+    splitter = split_type.split('-')[-1]
+    splitted = split_type.split('-')[0]
+    ax.set_title(f'{splitted}\nsplit by {splitter}')
 
-for band in ['nelson-gamma']:
-       
-    df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-split-electrodes-R2.csv')
-    df_main = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
-    
-    # add split type column
-    # create a column with the split type
-    df_band['split_type'] = np.zeros((len(df_band)))
-    for model in df_band['model'].unique():
-        # get the split features present in the model
-        split_type = FEATURES_SPLIT[model][-1:][0].split('_')
-        split_type = '-'.join([split_type[0],split_type[-1]])
-        
-        df_band.loc[df_band['model']==model, 'split_type'] = [split_type]*len(df_band.loc[df_band['model']==model])
+# plot colorbar
+plt.colorbar(sm, cax=axes[-1], label='percentile', shrink=0.5)
+plt.tight_layout()
 
-    # create frame
-    fig,axes=plt.subplots(ncols=4, figsize=(20,10), width_ratios=[1,1,1,1])
-        
-    for ax, split_type in zip(axes,  ['bottomup-surprisal', 'topdown-surprisal', \
-                                         'bottomup-entropy', 'topdown-entropy']):
-    
-         # visualization
-        brain = mne.viz.Brain(
-            'fsaverage',
-            "lh",
-            "inflated",
-            subjects_dir=subjects_dir,
-            cortex='gainsboro',
-            alpha=1,
-            background="white",
-            views=['lateral', 'medial'],
-            size=(1600, 3200),
-            title=split_type,
-            silhouette=True)
+if save:
+    fig.savefig(f'{FIG_PATH}/{band}-rvals-split-electrodes-fsaverage.svg')
+            
+# %% now sensor position colors
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-split-electrodes-R2.csv')
+df_main = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 
-        brain.add_annotation('aparc', borders=True, color='white')
-        
-        used_verts = []
-        for subject in SUBJECTS:
-            ch_names = surface_infos[subject].ch_names
-                    
-            df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['split_type'] == split_type)]
-                
-            # get the locations 
-            electrodes = electrode_df.loc[electrode_df['subject'] == subject] #pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') 
-            
-            # loop over the channels
-            for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
-                
-                # check in the main effects if they were not negative
-                tvals = df_main.loc[(df_main['subject'] == subject)&(df_main['ch_name'] == ch_name)&(df_main['feature'].isin(split_type.split('-'))), 'tvalue'].values
-                
-                # if any of the t-values is sub-zero, we will skip this electrode
-                if any(tvals < 0):
-                    continue
-                                
-                coord = electrodes.loc[electrodes['ch_name'] == ch_name, 'vert'].values[0] # get the one vertex
-                
-                # get value
-                value = df_ft.loc[df_ft['ch_name'] == ch_name, 'percentile'].values
-                pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
-                
-                if pval <= 0.05:
-                    alpha = 1
-                    scale = 0.9 # get color using vertex
-                    color=electrodes.loc[electrodes['ch_name']==ch_name, ['r', 'g','b']].values
-                    
-                else:
-                    alpha = 0.5
-                    scale = 0.2
-                    color='black'
-                
-                if len(value) == 0:
-                    # bad electrode
-                    continue
-                
-                # ensure all electrodes are visible
-                if coord in used_verts:
-                    if pval > 0.05:
-                        continue # no need to plot an electrode that is already in use if no effect
-                    
-                    else:
-                        coord += 1
-                
-                brain.add_foci(coord, hemi='lh', 
-                               color=color, alpha=alpha, 
-                               scale_factor=scale,
-                               coords_as_verts=True
-                               )
-            
-                used_verts.append(coord)
-                
-        brain.show_view(row=1, elevation=130)
-        img=brain.screenshot()
-        brain.close()
-        
-        ax.imshow(img)
-        ax.set_axis_off()
-        splitter = split_type.split('-')[-1]
-        splitted = split_type.split('-')[0]
-        ax.set_title(f'{splitted}\nsplit by {splitter}')
+# add split type column
+# create a column with the split type
+df_band['split_type'] = np.zeros((len(df_band)))
+for model in df_band['model'].unique():
+    # get the split features present in the model
+    split_type = FEATURES_SPLIT[model][-1:][0].split('_')
+    split_type = '-'.join([split_type[0],split_type[-1]])
     
-    plt.tight_layout()
+    df_band.loc[df_band['model']==model, 'split_type'] = [split_type]*len(df_band.loc[df_band['model']==model])
+
+# create frame
+fig,axes=plt.subplots(ncols=4, figsize=(20,10), width_ratios=[1,1,1,1])
     
-    if save:
-        fig.savefig(f'{FIG_PATH}/{band}-rvals-split-electrodes-fsaverage-rgb.svg')
+for ax, split_type in zip(axes,  ['bottomup-surprisal', 'topdown-surprisal', \
+                                     'bottomup-entropy', 'topdown-entropy']):
+
+     # visualization
+    brain = mne.viz.Brain(
+        'fsaverage',
+        "lh",
+        "pial",
+        subjects_dir=subjects_dir,
+        title=split_type,
+        **brain_kwargs)
+
+  #  brain.add_annotation('aparc', borders=True, color='white')
+    
+    used_verts = []
+    for subject in SUBJECTS:                   
+        df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['split_type'] == split_type)]
+            
+        # get the locations 
+        electrodes = electrode_df.loc[electrode_df['subject'] == subject] #pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') 
+        
+        # loop over the channels
+        for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
+            
+            # check in the main effects if they were not negative
+            tvals = df_main.loc[(df_main['subject'] == subject)&(df_main['ch_name'] == ch_name)&(df_main['feature'].isin(split_type.split('-'))), 'tvalue'].values
+            
+            # if any of the t-values is sub-zero, we will skip this electrode
+            if any(tvals < 0):
+                continue
+                            
+            coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x', 'y', 'z']].values # get the one vertex
+            
+            # get value
+            value = df_ft.loc[df_ft['ch_name'] == ch_name, 'percentile'].values
+            pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
+            
+            if pval <= 0.05:
+                alpha = 1
+                scale = 0.8 # get color using vertex
+                color=electrodes.loc[electrodes['ch_name']==ch_name, ['r', 'g','b']].values
+                
+            else:
+                alpha = 0.5
+                scale = 0.3
+                color='black'
+            
+            if len(value) == 0:
+                # bad electrode
+                continue
+            
+            
+            brain.add_foci(coord, hemi='lh', 
+                           color=color, alpha=alpha, 
+                           scale_factor=scale,
+                           coords_as_verts=False)
+        
+            used_verts.append(coord)
+            
+    brain.show_view(row=1, elevation=130)
+    img=brain.screenshot()
+    brain.close()
+    
+    ax.imshow(img)
+    ax.set_axis_off()
+    splitter = split_type.split('-')[-1]
+    splitted = split_type.split('-')[0]
+    ax.set_title(f'{splitted}\nsplit by {splitter}')
+
+plt.tight_layout()
+
+if save:
+    fig.savefig(f'{FIG_PATH}/{band}-rvals-split-electrodes-fsaverage-rgb.svg')

@@ -4,6 +4,7 @@ Created on Fri May 22 10:01:04 2026
 
 @author: slaats
 """
+from ieegTRFs.config import *
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -181,15 +182,3 @@ ax.set_axis_off()
 #ax.set_title(f'All sensors (N = {len(electrode_df)})', )
     
 fig.savefig(f'{FIG_PATH}/project-to-fsaverage/electrodes-affine-pial.svg')
-
-
-
-
-
-
-
-
-
-
-
-

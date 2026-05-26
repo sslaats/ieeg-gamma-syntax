@@ -495,7 +495,13 @@ for ft in reversed(feats):
         "pial",
         subjects_dir=subjects_dir,
         title=ft,
-        **brain_kwargs)
+        cortex='gainsboro',
+        alpha=1,
+        background="white",
+        views=['lateral','medial'],
+        size=(1600, 3200),
+        silhouette=True,
+        units='m')
 
     #brain.add_annotation('aparc', borders=True, color='white')
     
