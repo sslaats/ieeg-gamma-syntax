@@ -44,7 +44,7 @@ for subject in SUBJECTS:
         with open(fname, 'rb') as f:
             epochs = pickle.load(f)
     except FileNotFoundError:
-        print(f'{subject}: epochs delta band does not exist')
+        print(f'{subject}: epochs gamma band does not exist')
         continue
                 
     info = epochs.info

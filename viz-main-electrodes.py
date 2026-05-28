@@ -30,14 +30,69 @@ brain_kwargs = dict(alpha=1,
 
 band = 'nelson-gamma'
 save = True
+use_scale=False
 
+# %% 0. plot the skipped channels/used channels
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
+skipped = pd.read_csv(f'{RES_PATH}/{band}-rvals-negative-electrodes.csv')
+
+# visualization
+brain = mne.viz.Brain(
+    'fsaverage',
+    "lh",
+    "pial",
+    cortex='low_contrast',
+    subjects_dir=subjects_dir,
+    **brain_kwargs)
+
+fig,ax=plt.subplots(figsize=(10,20))
+
+for subject in SUBJECTS:
+
+    # load electrode positions
+    electrodes = electrode_df.loc[electrode_df['subject'] == subject]
+    df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['model'] == model)]
+  
+    sk = skipped.loc[skipped['subject'] == subject]
+    
+    for used_elec in df_ft['ch_name'].unique():
+        
+        # get coordinate from surface_infos
+        coord = electrodes.loc[(electrodes['subject']==subject)&
+                                 (electrodes['ch_name']==used_elec),
+                                 ['x','y','z']].values
+                                 
+        brain.add_foci(coord, hemi='lh', 
+                       color='red', alpha=1, 
+                       scale_factor=0.2,
+                       )
+        
+    for skip_elec in sk['ch_name'].unique():
+         # get coordinate from surface_infos
+         coord = electrodes.loc[(electrodes['subject']==subject)&
+                                  (electrodes['ch_name']==skip_elec),
+                                  ['x','y','z']].values
+                                  
+         brain.add_foci(coord, hemi='lh', 
+                        color='black', alpha=1, 
+                        scale_factor=0.2,
+                        )
+         
+# viz it
+brain.show_view(row=1, elevation=130)
+img = brain.screenshot()
+brain.close()
+
+ax.imshow(img)
+ax.set_axis_off()
+ax.set_title('Electrodes with R2 > 0 (red)')
+
+            
 # %% 1. visualize the reconstruction accuracy for the smallest and largest model
 # and their difference
 title_dict = {'main_null': 'base model',
               'main_distributional_topdown_bottomup': 'full model',
               'difference': 'difference'}
-
-df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
  
 rmin = np.min(df_band['rvalue'])
 rmax = np.max(df_band['rvalue'])
@@ -90,8 +145,17 @@ difcolors = difsm.to_rgba(difvalues_for_cmap)
 # create a proper mapping
 difcolordict = {t:color for t,color in zip(difvalues_for_cmap,difcolors)}
 
+#%%
 # 1a. by-subject-results for the largest and smallest model
 for subject in SUBJECTS:
+    
+     #################################
+     ### create folder for subject ###
+     #################################
+     if not os.path.isdir(f'{FIG_PATH}/{subject}'):
+         os.mkdir(f'{FIG_PATH}/{subject}')
+     else:
+         pass
      
      if subject in ['sub-06', 'sub-24']:
          electrodes = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-loc-native.csv')
@@ -252,6 +316,7 @@ colors = sm.to_rgba(values_for_cmap)
 # create a proper mapping
 colordict = {t:color for t,color in zip(values_for_cmap,colors)}
 
+#%%
 # 2a. By-subject plots.
 for subject in SUBJECTS:
     
@@ -277,27 +342,47 @@ for subject in SUBJECTS:
         for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
             # get value
             value = df_ft.loc[df_ft['ch_name'] == ch_name, 'tvalue'].values
-              
-            # the sensors for which all the models are below zero need to go.
-            if len(value) == 0:
+            
+            r = raw_rvals.loc[(raw_rvals['subject'] == subject)&
+                              (raw_rvals['ch_name'] == ch_name)]
+            
+            if np.max(r['rvalue']) < 0:
                 # bad electrode
                 alpha = 0.8
-                scale = 0.3
+                scale = 0.1
                 color = np.array([0.0, 0.0, 0.0, 1.0])
-                  
+            
             else:
-
-                if df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0] <= 0.05:
-                    alpha = 1
-                    scale = 0.6
-                    # get color
-                    color=colordict[value[0]]
+                color = colordict[value[0]]
+                alpha = 1
+            
+            if use_scale:
+                
+                # get the reconstruction accuracy of the model
+                # that contains all the features which have a significant effect
+                fts = df_band.loc[(df_band['subject']==subject)&(df_band['ch_name']==ch_name)&(df_band['coef']>0)&(df_band['pvalue']<=0.05),
+                                  'feature'].values
+                
+                if len(fts) == 0:
+                    scale = 0.1
+                    color = color = np.array([0.0, 0.0, 0.0, 1.0])
+                
                 else:
-                    alpha = 1
-                    scale = 0.6
-                    # get color
-                    color=colordict[value[0]]
-                  
+                    for mdl,mdl_fts in FEATURES.items():
+                        if sorted(list(fts)) == sorted(mdl_fts):
+     
+                            # get the r-value of that model
+                            rval = r.loc[r['model']==use_mdl]
+                            scale = rval * 4
+                            
+                        else:
+                            continue
+                    
+                
+            else:
+                # the sensors for which all the models are below zero need to go
+                scale = 0.6
+                      
             # get coordinate from surface_infos
             coord = electrodes.loc[electrodes['ch_name']==ch_name, ['x', 'y', 'z']].values
                              
@@ -322,7 +407,8 @@ for subject in SUBJECTS:
     
     if save:
         fig.savefig(f'{FIG_PATH}/{subject}/{subject}-{band}-rvals-pcoef-electrodes.svg')
-          
+       
+# %%        
 # 2b. All features on fsaverage (figure 6)
 fig,ax=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
 for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
@@ -352,6 +438,43 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
             value = df_ft.loc[df_ft['ch_name'] == ch_name, 'tvalue'].values
             pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
             
+            r = raw_rvals.loc[(raw_rvals['subject'] == subject)&
+                              (raw_rvals['ch_name'] == ch_name)]
+            
+            if pval > 0.05:
+                # bad electrode
+                alpha = 0.8
+                scale = 0.1
+                color = 'black' #np.array([0.0, 0.0, 0.0, 1.0])
+            
+            else:
+                color = colordict[value[0]]
+                alpha = 1
+                
+                if use_scale: # use the R-value of the corresponding model to determine sensor size
+                    
+                    # get the reconstruction accuracy of the model
+                    # that contains all the features which have a significant effect
+                    # significant values
+                    fts = df_band.loc[(df_band['subject']==subject)&(df_band['ch_name']==ch_name)&(df_band['coef']>0)&(df_band['pvalue']<=0.05),
+                                      'feature'].values
+                    
+                    for mdl,mdl_fts in FEATURES.items():
+                        
+                        # find the model that fits
+                        if sorted(list(fts)+FEATURES['main_null']) == sorted(mdl_fts):
+     
+                            # get the r-value of that model
+                            rval = r.loc[r['model']==mdl, 'rvalue'].values
+                            scale = abs(1/np.log(rval)) #rval * 40
+                            
+                        else:
+                            continue
+                
+                else:
+                    scale = 0.4
+            
+            """
             if pval <= 0.05:
                 alpha=1
                 color=colordict[value[0]] # get color
@@ -369,7 +492,7 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
             if len(value) == 0:
                 # bad electrode
                 continue
-            
+            """
             # get coordinate
             coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x','y', 'z']].values
                     
