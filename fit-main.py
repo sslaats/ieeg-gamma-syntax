@@ -35,12 +35,12 @@ feature_df = pd.read_csv(f'{STIM_PATH}/feature_timecourses.csv')
 fit_intercept = True 
 include_nan = False
 alpha = np.logspace(-2,40, num=50, base=2)
-bands = ['gamma', 'delta', 'theta']
+bands = ['nelson-gamma']
 
 # script settings
 save = True
 enable_plotting = True
-overwrite = True
+overwrite = False
 alphamethod = 'R2'
 
 # Fit the TRFs
@@ -190,7 +190,6 @@ with open(f'{LOG_PATH}/{subject}-fit-main-log.txt', opening) as logfile:
             maes = np.asarray(all_mae)
             r2scores = np.array(all_r2)
                 
-            """
             # choose the best alpha value
             if alphamethod == 'mae':
                 # average mean absolute error over sensors
@@ -258,9 +257,9 @@ with open(f'{LOG_PATH}/{subject}-fit-main-log.txt', opening) as logfile:
                     
                     if save:
                         fig.savefig(f'{FIG_PATH}/{subject}-{band}-{model}-mae-alpha.svg')
-                    """    
+                        
                 
-            if alphamethod == 'R2':
+            elif alphamethod == 'R2':
                 logfile.write('Using coefficient of determination for alpha\n')
                 
                 # use r2
