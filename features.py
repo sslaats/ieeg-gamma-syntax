@@ -51,14 +51,6 @@ for number,onset in enumerate(onsets):
     # average the two for mono
     tmp_audio = np.mean(tmp_audio, axis=1)
     
-    # scale the audio to save it -needs to be float16 for WebMAUS
-    #m = np.max(np.abs(tmp_audio))
-    #tmp_audio16 = (tmp_audio/m).astype(np.float16)
-    
-    # save also the audio
-    #scipy.io.wavfile.write(filename=f'{STIM_PATH}/speech{number}.wav', \
-     #                      rate=fs, data=tmp_audio16)
-       
     # take the envelope
     env = signal_envelope(tmp_audio, fs, resample=128)
     
@@ -67,7 +59,7 @@ for number,onset in enumerate(onsets):
     
 # %% PART 2 - word features
 # load the word onsets
-word_onsets = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/sound_annotation_words_edit.tsv', sep='\t')
+word_onsets = pd.read_csv(f'{DATA_PATH}/stimuli/annotations/sound/sound_annotation_words_edit.tsv', sep='\t')
 
 # add epoch counter & word frequency
 epochcounter = []
@@ -126,7 +118,6 @@ for epoch in word_onsets['epoch'].unique():
     dfs.append(tmp)
     
 word_onsets = pd.concat(dfs)
-#word_onsets = word_onsets.drop('Unnamed: 0', axis=1) # remove unnecessary axis
 
 # save it
 word_onsets.to_csv(f'{STIM_PATH}/lexicalfeatures.csv')
@@ -174,9 +165,7 @@ for epoch_idx in lexfeat['epoch'].unique():
         if ft in ['envelope', 'onset']:
             continue
         
-        vals = feats[ft].values
-        #vals = scipy.stats.zscore(feats[ft].values)
-                        
+        vals = feats[ft].values                        
         tmp_ft = np.zeros((N))
         tmp_ft[word_onset_as_index] = vals
         
@@ -287,7 +276,6 @@ plt.title('Index Inclusion Across 100 Random Splits (White = Selected)')
 plt.colorbar(label='Included (1) / Not (0)')
 plt.tight_layout()
 plt.show()
-
 
 # %% turn them into time-courses
 win = scipy.signal.windows.gaussian(128, std=0.015*128)

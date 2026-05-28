@@ -10,21 +10,12 @@ import os
 import numpy as np
 import pandas as pd
 import pickle
-import scipy
-from sklearn.metrics import mean_absolute_error, r2_score
-from scipy.stats import mode
-from joblib import Parallel, delayed
-import itertools
 from datetime import datetime
 
 # local modules
 from ieegTRFs.config import *
-from ieegTRFs.utils import lag_span, lag_matrix
-from ieegTRFs.ieeg import TRF, fit_random_trfs
-
-# plotting
-import matplotlib.pyplot as plt
-import seaborn as sns
+from ieegTRFs.utils import lag_span
+from ieegTRFs.ieeg import fit_random_trfs
 
 # directories
 datadir = f'{DATA_PATH}/derivatives/preprocessed'
@@ -37,7 +28,7 @@ feature_df = pd.read_csv(f'{STIM_PATH}/feature_timecourses_split.csv')
 fit_intercept = True 
 include_nan = False
 alpha = np.logspace(-2,40, num=50, base=2)
-bands = ['nelson-gamma', 'delta', 'theta']
+bands = ['nelson-gamma']
 
 # script settings
 save = True
@@ -66,7 +57,7 @@ with open(f'{LOG_PATH}/{subject}-fit-random-split-{model}-log.txt', 'w') as logf
         
         # check if file exists
         if os.path.isfile(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-TRF.pkl'):
-            logfile.write(f'File exists, continuing to next band\n')
+            logfile.write('File exists, continuing to next band\n')
             
             # check when it was created
             tstamp = datetime.fromtimestamp(

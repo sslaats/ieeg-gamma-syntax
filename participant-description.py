@@ -6,7 +6,6 @@ Created on Wed Apr 16 16:09:28 2025
 """
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
 
 # %% suitable participants
 participants = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/participants.tsv', sep='\t')

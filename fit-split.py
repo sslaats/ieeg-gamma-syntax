@@ -10,8 +10,6 @@ import os
 import numpy as np
 import pandas as pd
 import pickle
-import scipy
-from sklearn.preprocessing import minmax_scale
 from sklearn.metrics import mean_absolute_error, r2_score
 from scipy.stats import mode
 
@@ -35,7 +33,7 @@ feature_df = pd.read_csv(f'{STIM_PATH}/feature_timecourses_split.csv')
 fit_intercept = True 
 include_nan = False
 alpha = np.logspace(-2,40, num=50, base=2)
-bands = ['gamma', 'delta', 'theta']
+bands = ['nelson-gamma', 'hilbert-gamma'] #['gamma', 'delta', 'theta']
 
 # script settings
 save = True
@@ -103,7 +101,7 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
             
                 # check if the file exists
                 # only run if it doesn't exist yet
-                if not os.path.isfile(f'{resultsdir}/{subject}/{subject}-{band}-{model}-mae-alpha.npy'):
+                if not os.path.isfile(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-alpha.npy'):
                                                                                     
                     ##########################################
                     ##### run the TRF for all the alphas  ####
@@ -293,9 +291,6 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
                                 ax[i].set_xlabel('Lambda value')
                                 ax[i].set_xmargin(0)
                                 
-                           # plt.suptitle(f'Best alpha: {np.round(alpha[alphaindex],2)}, idx {alphaindex}',fontsize='x-large')
-                            #sns.despine()
-                            #plt.tight_layout()
                             
                             if save:
                                 fig.savefig(f'{FIG_PATH}/{subject}-{band}-{model}-R2-alpha.svg')
@@ -324,7 +319,7 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
                             pickle.dump(TRF_model, f)
                             
                         # store the reconstruction accuracies and the chosen alpha value
-                     #   np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-R.npy', R_model)
+                        np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-R.npy', R_model)
                         np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-alpha.npy', best_alpha)
                         np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}-{alphamethod}-R2', R2_model)
         
@@ -332,136 +327,9 @@ with open(f'{LOG_PATH}/{subject}-fit-split-log.txt', opening) as logfile:
                     
                 
                 else:
-                    logfile.write(f'Model {model} in {band} exists. Continuing to permutations.\n')
+                    logfile.write(f'Model {model} in {band} exists.\n')
                 
-                # fit the 1000 random models now
-                logfile.write(f'Fitting 100 random models for model {model}...')
-                
-                # store the features from this model
-                oldft = features.copy()
-                
-            
-            all_rand_betas = []
-       #     all_rand_rvals = []
-            all_rand_r2 = []
-            
-            for rangi in range(100):
-                
-                rand_betas = []
-        #        rand_rvals = []
-                rand_r2 = []
-                
-                random_model = f'{model}_random_{rangi}'
-                
-                if not overwrite:
-                    if os.path.isfile(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-TRF.pkl'):
-                        continue
-            
-                # get names for random features
-                features = oldft.copy()[:-2]
-                for ft in oldft[-2:]:
-                    randft = ft.split('_')[:2] + ['random', str(rangi)]
-                    features.append('_'.join(randft))
-                    
-                for i, test_epoch in enumerate(list(epochs)):        
-                                       
-                    # get the mean and standard deviation of the OTHER
-                    # epochs
-                    train_epochs = epochs.copy()
-                    train_epochs = train_epochs.drop(i)
-                    
-                    ymean = np.mean(np.concatenate([np.squeeze(ep.data) for ep in train_epochs],axis=1),axis=-1,keepdims=True)
-                    ystd = np.std(np.concatenate([np.squeeze(ep.data) for ep in train_epochs],axis=1),axis=-1, keepdims=True)
-                    
-                    xmean = feature_df.loc[feature_df['epoch'] != i][features].mean()
-                    xstd = feature_df.loc[feature_df['epoch'] != i][features].std()
-                    
-                    del train_epochs
-                                                                
-                    # set up the covariance matrix
-                    XtX = np.zeros((len(lags)*len(features) + int(fit_intercept), len(lags)*len(features) + int(fit_intercept)))
-                    Xty = np.zeros((len(lags)*len(features) + int(fit_intercept), info['nchan']))
-                    
-                    for j, train_epoch in enumerate(list(epochs)):
-                        if np.ndim(train_epoch) > 2:
-                            train_epoch = np.squeeze(train_epoch)
-                            
-                         # set up lag matrix
-                         # use the training mean and std to z-score
-                        epoch_ft = np.array((feature_df.loc[feature_df['epoch'] == j, features] - xmean) / xstd)
-                        
-                        X = lag_matrix(epoch_ft, lags)
-                        nan_rows = np.isnan(X.mean(1))
-                        
-                        # remove the NaN rows
-                        X = X[~nan_rows]
-                                                                        
-                        nchan = np.shape(train_epoch)[0] # number of channels
-                        
-                        if fit_intercept:
-                            X = np.hstack([np.ones((X.shape[0],1)),X])
-                            
-                        # z score using the training mean and std
-                        y = ((train_epoch - ymean) / ystd).T
-                        y = y[~nan_rows]
-                                                    
-                        if j == i:
-                            # we have created the test X
-                            ytest = y.copy()
-                            Xtest = X.copy()
-                            
-                        else:
-                            XtX += X.T @ X
-                            Xty += X.T @ y
-                             
-                     # speed up computation for multiple alphas - compute TRFs
-                    u, s, v = np.linalg.svd(XtX, full_matrices=False) 
-                    
-                    # get the coefficients
-                    betas = (u @ np.diag(1/(s+best_alpha))) @ v @ Xty
-    
-                    yhat = Xtest @ betas # shape: len of (samples, channels)     
-                    
-                    # calculate Pearson's R, R2, and MAE
-                    r2_scores = r2_score(ytest, yhat[:,:], multioutput='raw_values')
-                    scores = np.diag(np.corrcoef(yhat[:, :], ytest, rowvar=False), k=info['nchan'])
-                
-                    rand_betas.append(betas)
-          #          rand_rvals.append(scores)
-                    rand_r2.append(r2_scores)
-                
-                # concatenate and take mean
-       #         scores = np.asarray(rand_rvals) # epochs,sensors
-        #        scores = np.mean(scores, axis=0)
-                
-                betas = np.asarray(rand_betas)
-                coef = np.mean(betas[:, int(fit_intercept):, :],axis=0)
-                coef = coef.reshape(len(lags), len(features), -1)
-                
-                R2_model = np.asarray(rand_r2) # epochs,sensors
-                R2_model = np.mean(R2_model, axis=0)
-                
-                all_rand_betas.append(coef)
-           #     all_rand_rvals.append(scores)
-                all_rand_r2.append(R2_model)
-                
-            # save the output
-            
-       #     with open(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-R.pkl', 'wb') as f:
-        #        pickle.dump(all_rand_rvals, f)
-                
-            with open(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-R2.pkl', 'wb') as f:
-                pickle.dump(all_rand_r2, f)
-                
-            with open(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-TRF.pkl', 'wb') as f:
-                pickle.dump(all_rand_betas, f)
-                
-            # save the output
-          #  np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-R.npy', allscores)
-          #  np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-R2.npy', allR2_model)
-          #  np.save(f'{resultsdir}/{subject}/{subject}-{band}-{model}_random-{alphamethod}-TRF.npy', allcoef)
 
-            logfile.write(f'Saved TRFs and R-values for {model}_random in {band}\n')
              
              
              

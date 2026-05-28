@@ -10,8 +10,6 @@ import os
 import numpy as np
 import pandas as pd
 import pickle
-import scipy
-from sklearn.preprocessing import minmax_scale
 from sklearn.metrics import mean_absolute_error, r2_score
 from scipy.stats import mode
 
@@ -190,118 +188,43 @@ with open(f'{LOG_PATH}/{subject}-fit-wo-log.txt', opening) as logfile:
             maes = np.asarray(all_mae)
             r2scores = np.array(all_r2)
                 
-            """
-            # choose the best alpha value
-            if alphamethod == 'mae':
-                # average mean absolute error over sensors
-                mmaes = np.mean(maes, axis=-1)
-                peaks = mmaes.argmin(1)
+            logfile.write('Using coefficient of determination for alpha\n')
+            
+            # use r2
+            # get the maximum for each channel and each fold
+            max_vals = np.max(r2scores, axis=1)
+            max_idx = np.argmax(r2scores, axis=1)
+            
+            # remove all the sensors that never reach R2 > 0
+            # -- we do not want those to contribute to the regularisation
+            max_idx = [max_idx[i,:][max_vals[i,:] > 0] for i in list(range(max_idx.shape[0]))]
+            
+            # take the median of peaks in each fold
+            medians = [np.median(max_idx[i]) for i in list(range(len(max_idx)))]
+            alphaindex = int(np.round(np.median(medians)))    
+            
+            best_alpha = alpha[alphaindex]
+            logfile.write(f'Chosen alpha: {np.round(best_alpha, 4)}\n')
+            
+            if enable_plotting:
                 
-                prevpeaks = peaks.copy()
-                
-                # drop all occurrences of 49
-                # this means there was no minimum in the distribution
-                peaks = peaks[np.where(peaks != 49)]
-                
-                if len(peaks) == 0:
-                    logfile.write('There was no minimum for model {model} in {band} band. Aborting...')
-                    continue
-                    
-                alphaindex, occurs = mode(peaks)
-                
-                if occurs < 3:
-                    logfile.write(f'Alphaindex {alphaindex} occurs only {occurs} times, taking median\n')
-                    chosen_alphas = [alpha[peak] for peak in peaks]
+                # visualize it                   
+                fig,ax=plt.subplots(ncols=r2scores.shape[0], figsize=(15,4), sharex=True,sharey=True)
                                         
-                    # median, not mean
-                    approximator = np.median(chosen_alphas)
+                colors = sns.color_palette(palette='Set2', n_colors=r2scores.shape[0])
+                for i,fold in enumerate(list(range(r2scores.shape[0]))):
+                    ax[i].set_xscale('log')
+                    ax[i].plot(alpha, r2scores[i,:,:], color=colors[i])
+                    ax[i].set_title(f'Fold {i + 1}')
                     
-                    # find the nearest in the list of alphas
-                    alphaindex = (np.abs(alpha-approximator)).argmin()
-                
-                best_alpha = alpha[alphaindex]
-                logfile.write(f'Chosen alpha: {np.round(best_alpha, 4)}\n')
-                
-                if enable_plotting:
-                    
-                    # visualize it                   
-                    fig,ax=plt.subplots(figsize=(5,4))
-                    ax.set_xscale('log')
-                    
-                    colors = sns.color_palette(palette='Set2', n_colors=mmaes.shape[0])
-                    
-                    # legend
-                    legnames = []
-                    
-                    for i,fold in enumerate(list(range(mmaes.shape[0]))):
-                        ax.plot(alpha, mmaes[i,:], color=colors[i])
-                        
-                        if prevpeaks[i] in peaks:
-                            clr = 'blue'
-                        else:
-                            clr = 'cornflowerblue'
-                        
-                        ax.scatter(alpha[prevpeaks[i]], mmaes[i,prevpeaks[i]], color=clr, marker='*', zorder=2)
-                        
-                        legnames.append(str(i+1))
-                        legnames.append(f'_{i+1}')
-                                            
-                    ax.axvline(best_alpha, color='grey', ls='--', alpha=0.7, zorder=0)
-                    ax.set_ylabel('Mean Absolute Error')
-                    ax.set_xlabel('Lambda value')
-                    ax.set_xmargin(0)
-                    ax.set_title(f'Best alpha: {np.round(alpha[alphaindex],2)}, idx {alphaindex}')
-                    plt.legend(legnames, title='fold', frameon=False)
-                    
-                    sns.despine()
-                    plt.tight_layout()
-                    
-                    if save:
-                        fig.savefig(f'{FIG_PATH}/{subject}-{band}-{model}-mae-alpha.svg')
-                    """    
-                
-            if alphamethod == 'R2':
-                logfile.write('Using coefficient of determination for alpha\n')
-                
-                # use r2
-                # get the maximum for each channel and each fold
-                max_vals = np.max(r2scores, axis=1)
-                max_idx = np.argmax(r2scores, axis=1)
-                
-                # remove all the sensors that never reach R2 > 0
-                # -- we do not want those to contribute to the regularisation
-                max_idx = [max_idx[i,:][max_vals[i,:] > 0] for i in list(range(max_idx.shape[0]))]
-                
-                # take the median of peaks in each fold
-                medians = [np.median(max_idx[i]) for i in list(range(len(max_idx)))]
-                alphaindex = int(np.round(np.median(medians)))    
-                
-                best_alpha = alpha[alphaindex]
-                logfile.write(f'Chosen alpha: {np.round(best_alpha, 4)}\n')
-                
-                if enable_plotting:
-                    
-                    # visualize it                   
-                    fig,ax=plt.subplots(ncols=r2scores.shape[0], figsize=(15,4), sharex=True,sharey=True)
-                                            
-                    colors = sns.color_palette(palette='Set2', n_colors=r2scores.shape[0])
-                    for i,fold in enumerate(list(range(r2scores.shape[0]))):
-                        ax[i].set_xscale('log')
-                        ax[i].plot(alpha, r2scores[i,:,:], color=colors[i])
-                        ax[i].set_title(f'Fold {i + 1}')
-                        
-                                            
-                        ax[i].axvline(best_alpha, color='blue', ls='--', alpha=0.7, zorder=0)
-                        ax[i].set_ylabel('$R^2$')
-                        ax[i].set_xlabel('Lambda value')
-                        ax[i].set_xmargin(0)
-                        
-                   # plt.suptitle(f'Best alpha: {np.round(alpha[alphaindex],2)}, idx {alphaindex}',fontsize='x-large')
-                    #sns.despine()
-                    #plt.tight_layout()
-                    
-                    if save:
-                        fig.savefig(f'{FIG_PATH}/{subject}-{band}-{model}-R2-alpha.svg')
+                                        
+                    ax[i].axvline(best_alpha, color='blue', ls='--', alpha=0.7, zorder=0)
+                    ax[i].set_ylabel('$R^2$')
+                    ax[i].set_xlabel('Lambda value')
+                    ax[i].set_xmargin(0)
+                                    
+                if save:
+                    fig.savefig(f'{FIG_PATH}/{subject}-{band}-{model}-R2-alpha.svg')
             
             # now we get the scores and the TRF and store them
             # take the betas for the best alpha

@@ -13,7 +13,6 @@ import scipy
 
 # iMEEG / MRI / BIDS
 import mne
-import openneuro
 from mne_bids import (
     BIDSPath,
     find_matching_paths,
@@ -40,7 +39,7 @@ suffix = 'ieeg' # only the ieeg data, not fmri
 datatype = "ieeg"
 extensions = [".eeg", ".vhdr", ".vmrk"]  # ignore .json files
 
-# %% Filter in delta, theta, and extract gamma power using morlet
+# %% Extract gamma power using morlet
 for subject in SUBJECTS:
     
     if os.path.isfile(f'{LOG_PATH}/{subject}-gamma-filtering-log.txt'):
@@ -78,7 +77,7 @@ for subject in SUBJECTS:
                 print(scan_type['acq_time'])
                 continue
             
-        # % BIDS settings 
+        # BIDS settings 
         bids_path = BIDSPath(root=DATA_PATH, session='iemu', task=task, suffix=suffix,
                              acquisition='clinical', run=run,
                              datatype=datatype, extension=extensions[1])
@@ -95,14 +94,14 @@ for subject in SUBJECTS:
                                     root=DATA_PATH)
         channels = pd.read_csv(str(channels_path.match()[0]), sep='\t', header=0, index_col=None)
         
-        # % load the data
+        # load the data
         raw = read_raw_bids(bids_path=bids_path, verbose=False)
         raw.set_channel_types({ch_name: str(x).lower()
                 if str(x).lower() in ['ecog', 'seeg', 'eeg'] else 'misc'
                                 for ch_name, x in zip(raw.ch_names, channels['type'].values)})
         raw.drop_channels([raw.ch_names[i] for i, j in enumerate(raw.get_channel_types()) if j == 'misc'])
         
-        # % pick ECoG channels
+        # pick ECoG channels
         raw.pick(picks=['ecog'])
         
         # drop bad channels
@@ -140,7 +139,6 @@ for subject in SUBJECTS:
                 logfile.write(f"Resampling from {raw.info['sfreq']} to 512 Hz...\n")
                 raw = raw.resample(sfreq=512)
             
-            # # # # # # Nelson gamma # # # # #
             # get events
             events, event_id = mne.events_from_annotations(raw)
             
@@ -173,26 +171,4 @@ for subject in SUBJECTS:
                 pickle.dump(power_db, f)
                 
             logfile.write(f'saved Nelson gamma power to {subject}-nelson-gamma-epochs.pkl\n')
-            
-            # # # # # # Hilbert gamma # # # # #
-            # band-pass filter as before
-            raw_hgp = raw.copy().filter(70, 150)
-            hgp_epochs = mne.Epochs(raw_hgp, events=None, tmin=0, tmax=31, preload=True, baseline=None, event_repeated='merge')
-            hgp_epochs = hgp_epochs[np.str_('speech')]
-            
-            # extract data
-            dt = hgp_epochs.get_data()
-            power = np.abs(scipy.signal.hilbert(dt, axis=-1))
-            mean_power = np.mean(power, axis=(0,2), keepdims=True)
-            power_hb = 10 * np.log10(power / mean_power)
-            
-            # turn back into an Epochs array
-            power_hb = mne.EpochsArray(power_hb, hgp_epochs.info)
-            
-            # resample
-            power_hb = power_hb.resample(sfreq=128)
-            
-            with open(f'{savedir}/{subject}-hilbert-gamma-epochs.pkl', 'wb') as f:
-                pickle.dump(power_hb, f)
-            
             logfile.write('finished!')            
