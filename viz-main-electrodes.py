@@ -4,19 +4,15 @@ Created on Tue Oct 21 09:42:27 2025
 
 @author: slaats
 """
-import os
 import numpy as np
 import pandas as pd
 import mne
 
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
-from matplotlib.lines import Line2D
-
 import seaborn as sns
 
 from ieegTRFs.config import *
-from ieegTRFs.ieeg import load_trf
 
 # individual subject colors
 colors = sns.color_palette('Spectral', len(SUBJECTS))
