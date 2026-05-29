@@ -274,9 +274,7 @@ def extract_label_trf(subject, band, model, lbl,
     """
     extracts the trf for a given label/subject/band
     """
-#    if features == None:
- #       raise ValueError('Supply features. Cannot extract label TRF without features')
-    
+
     if verbose:
         print(f'Extracting TRFs for {len(lbl)} labels / {len(features)} features')   
  

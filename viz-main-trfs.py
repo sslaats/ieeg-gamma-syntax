@@ -4,24 +4,16 @@ Created on Wed Mar 18 14:20:12 2026
 
 @author: slaats
 """
-import os
 import numpy as np
 import pandas as pd
 import pickle
 import scipy
 
 from ieegTRFs.config import *
-from ieegTRFs.stats import lmer_permutation_test
-from ieegTRFs.ieeg import load_rvals, load_trf
-from ieegTRFs.utils import _rgb, lag_span
+from ieegTRFs.ieeg import load_trf
+from ieegTRFs.utils import lag_span
 import mne
-import statsmodels.formula.api as smf
 import seaborn as sns
-
-from joblib import Parallel, delayed
-import tqdm
-
-import imageio.v3 as iio
 
 import matplotlib.colors as mcolors
 from mpl_toolkits.axes_grid1.axes_divider import make_axes_locatable
@@ -32,23 +24,28 @@ times = lag_span(-0.1, 1.0, 128) / 128
 pd.options.mode.chained_assignment = None
 import matplotlib.pyplot as plt
 
-
 #%% settings
 feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
 band = 'nelson-gamma'
+smooth = False # do we want to smooth the signal yes/no? Smooths with 50ms window; Fig 6, otherwise S5
+# good settings: peak_window_time = 0.100; prominence = True, number_of_verts = 5, peak_space_s = 0.05, smooth = True
 
-# good nelson-gamma settings: peak_window_time = 0.100; prominence = True, number_of_verts = 5, peak_space_s = 0.05, smooth = True, vlim = 0.002
-# (good?) delta settings:peak_window_time = 0.100; prominence = True, number_of_verts = 5, peak_space_s = 0.05, smooth = False, vlim = 0.002
+if smooth:
+
+    peak_window_time = 0.100 # seconds; size of the window to search for neighboring electrodes peaking
+    peak_window = np.round(peak_window_time*128) # samples
+    prominence= True
+    number_of_verts = 5 # how many neighboring vertices should peak within a 100-ms window?
+    peak_space_s = 0.03 # seconds
+    filter_type = 'gaussian' # or 'gaussian'
     
-peak_window_time = 0.100 # seconds; size of the window to search for neighboring electrodes peaking
-peak_window = np.round(peak_window_time*128) # samples
-prominence= True
-number_of_verts = 5 # how many neighboring vertices should peak within a 100-ms window?
-peak_space_s = 0.03 # seconds
-smooth = True # do we want to smooth the signal yes/no? Smooths with 50ms window
-filter_type = 'gaussian' # or 'gaussian'
-
-vlim = 0.002 # for plotting the coefficients on the brain
+else: # this takes a long time to run
+    peak_window_time = 0.050 # seconds; size of the window to search for neighboring electrodes peaking
+    peak_window = np.round(peak_window_time*128) # samples
+    prominence= True
+    number_of_verts = 5 # how many neighboring vertices should peak within a 100-ms window?
+    peak_space_s = 0.03 # seconds
+    filter_type = 'gaussian' # or 'gaussian'
 
 brain_kwargs=dict(cortex='gainsboro',
                     alpha=1,
@@ -151,6 +148,7 @@ else:
 #%% plot                      
 # create a coefficient color mapping for the brain plots
 all_coefs = np.squeeze(np.hstack(all_coefs))
+vlim = np.percentile(all_coefs, 97.5)
 
 # Setting up the colormap
 cmap = plt.get_cmap('seismic')
@@ -503,8 +501,6 @@ for ft in reversed(feats):
         silhouette=True,
         units='m')
 
-    #brain.add_annotation('aparc', borders=True, color='white')
-    
     # loop over the vertices of significant sensors
     for ix in range(len(feature_trfs[ft])):
         subj, ch_name, loc, tmp_trf = feature_trfs_id[ft][ix]

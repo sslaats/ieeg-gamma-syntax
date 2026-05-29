@@ -37,7 +37,7 @@ band = 'nelson-gamma'
 save=True
 
 # smoothing
-smooth = True
+smooth = False # set to false for Supplementary Figure
 
 # temporal smoothing window with a std of 50 milliseconds
 raw_win = scipy.signal.windows.gaussian(128, std=0.05*128)
@@ -45,9 +45,12 @@ win = raw_win / raw_win.sum()
 
 times = lag_span(-0.1, 1.0, 128) / 128
 
-lims={'nelson-gamma': (-0.0012, 0.002)}
+if smooth:
+    lims={'nelson-gamma': (-0.0012, 0.002)}
+else:
+    lims={'nelson-gamma': (-0.002, 0.003)} 
 
-#%%# visualize the time-courses and contrasts
+#%%# visualize the time-courses and contrasts (Figure 8?)
 # adding the original TRF for these electrodes
 with open(f'{RES_PATH}/{band}-trfs-split-random-results.pkl', 'rb') as f:
     results = pickle.load(f)
@@ -139,7 +142,9 @@ for ix,split_type in enumerate(splits):
         axes[ix,0].plot(times, full_coef, color=ch_color, lw=2, alpha=0.7)
         axes[ix,0].set_title(f'{splitted}\nfull')
         axes[ix,0].set_ylabel('Coef. (a.u.)')
-
+        axes[ix,0].text(x=-0.4, y=lims[band][1]+0.0005, s=['A', 'B', 'C', 'D'][ix],
+                        fontsize='x-large')
+    
         # first, plot the low values
         nantrf = np.ones_like(low) * np.nan
         nantrf[np.where(sign_mask == 1)[0]] = low[np.where(sign_mask == 1)[0]]

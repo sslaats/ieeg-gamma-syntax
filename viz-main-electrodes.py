@@ -13,6 +13,7 @@ import matplotlib.colors as mcolors
 import seaborn as sns
 
 from ieegTRFs.config import *
+from ieegTRFs.utils import powerset
 
 # individual subject colors
 colors = sns.color_palette('Spectral', len(SUBJECTS))
@@ -30,54 +31,56 @@ brain_kwargs = dict(alpha=1,
 
 band = 'nelson-gamma'
 save = True
-use_scale=False
 
-# %% 0. plot the skipped channels/used channels
-df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
+# %% 0. plot the skipped channels/used channels (Supplementary Figure 2)
 skipped = pd.read_csv(f'{RES_PATH}/{band}-rvals-negative-electrodes.csv')
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 
 # visualization
 brain = mne.viz.Brain(
     'fsaverage',
     "lh",
     "pial",
-    cortex='low_contrast',
+    cortex='gainsboro',
+    views=['lateral','medial'],
+    view_layout='horizontal',
+    alpha=1,
+    background="white",
+    size=(3200, 1600),
     subjects_dir=subjects_dir,
-    **brain_kwargs)
+    units='m')
 
-fig,ax=plt.subplots(figsize=(10,20))
+fig,ax=plt.subplots(figsize=(15,7.5))
+
+n_used = 0
+n_skipped = 0
 
 for subject in SUBJECTS:
 
-    # load electrode positions
+    # subject-specific info
     electrodes = electrode_df.loc[electrode_df['subject'] == subject]
-    df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['model'] == model)]
-  
+    df_ft = df_band.loc[(df_band['subject'] == subject)]
     sk = skipped.loc[skipped['subject'] == subject]
     
-    for used_elec in df_ft['ch_name'].unique():
+    skipped_coords = np.vstack([electrodes.loc[electrodes['ch_name']==skip_elec, ['x','y','z']].values[0] 
+                                      for skip_elec in sk['ch_name'].unique()])
+    
+    used_coords = np.vstack([electrodes.loc[electrodes['ch_name']==used_elec, ['x','y','z']].values[0] 
+                   for used_elec in df_ft['ch_name'].unique()])
+                                      
+    brain.add_foci(skipped_coords, hemi='lh', 
+                   color='orange', alpha=1, 
+                   scale_factor=0.25
+                   )
+                             
+    brain.add_foci(used_coords, hemi='lh', 
+                   color='blue', alpha=1, 
+                   scale_factor=0.25,
+                   )
+    
+    n_used += used_coords.shape[0]
+    n_skipped += skipped_coords.shape[0]
         
-        # get coordinate from surface_infos
-        coord = electrodes.loc[(electrodes['subject']==subject)&
-                                 (electrodes['ch_name']==used_elec),
-                                 ['x','y','z']].values
-                                 
-        brain.add_foci(coord, hemi='lh', 
-                       color='red', alpha=1, 
-                       scale_factor=0.2,
-                       )
-        
-    for skip_elec in sk['ch_name'].unique():
-         # get coordinate from surface_infos
-         coord = electrodes.loc[(electrodes['subject']==subject)&
-                                  (electrodes['ch_name']==skip_elec),
-                                  ['x','y','z']].values
-                                  
-         brain.add_foci(coord, hemi='lh', 
-                        color='black', alpha=1, 
-                        scale_factor=0.2,
-                        )
-         
 # viz it
 brain.show_view(row=1, elevation=130)
 img = brain.screenshot()
@@ -85,19 +88,19 @@ brain.close()
 
 ax.imshow(img)
 ax.set_axis_off()
-ax.set_title('Electrodes with R2 > 0 (red)')
-
+ax.set_title(f'Unanalyzed electrodes in orange (N = {n_skipped}; max R$^{2}$-value < 0)\nAnalyzed in blue (N = {n_used})')
+fig.savefig(f'{FIG_PATH}/{band}-analyzed-electrodes.svg')
             
 # %% 1. visualize the reconstruction accuracy for the smallest and largest model
 # and their difference
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
 title_dict = {'main_null': 'base model',
               'main_distributional_topdown_bottomup': 'full model',
               'difference': 'difference'}
- 
-rmin = np.min(df_band['rvalue'])
-rmax = np.max(df_band['rvalue'])
 
-vlim = 0.1
+# we choose 97.5% of the data as the cutoff for the colors
+# since there are some extreme values
+vlim = np.percentile(df_band['rvalue'], 97.5)
 
 # define color mapping 
 # Setting up the colormap
@@ -128,12 +131,7 @@ difdf['model'] = ['difference']*len(difdf)
 difdf['rvalue'] = difs
  
 df_band = pd.concat([df_band,difdf])
- 
-difrmin = np.min(difdf['rvalue'])
-difrmax = np.max(difdf['rvalue'])
-# nelson-gamma -0.003546771814695501 0.012063579004031405
-
-difvlim = difrmax.copy()
+difvlim = np.percentile(difdf['rvalue'], 97.5)
 difnorm = mcolors.Normalize(vmin=-difvlim, vmax=difvlim)
 difsm = plt.cm.ScalarMappable(cmap=cmap, norm=difnorm)
 difvalues_for_cmap = [float(t) for t in difdf['rvalue'].values]
@@ -145,8 +143,7 @@ difcolors = difsm.to_rgba(difvalues_for_cmap)
 # create a proper mapping
 difcolordict = {t:color for t,color in zip(difvalues_for_cmap,difcolors)}
 
-#%%
-# 1a. by-subject-results for the largest and smallest model
+# %% 1a. by-subject-results for the largest and smallest model
 for subject in SUBJECTS:
     
      #################################
@@ -287,16 +284,12 @@ if save:
     fig.savefig(f'{FIG_PATH}/{band}-rvals-raw-electrodes.svg')
         
 # %% 2. visualize the coefficients effects for each feature
-
 df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 raw_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
-  
-rmin = np.min(df_band['tvalue'])
-rmax = np.max(df_band['tvalue'])
-  
-# nelson-gamma -49.541954069379685 31.085240717340557
 
-vlim = 30
+# we choose 97.5% of the data as the cutoff for the colors
+# since there are some extreme values
+vlim = np.percentile(df_band['tvalue'], 97.5)
   
 # define color mapping 
 # Setting up the colormap
@@ -316,8 +309,7 @@ colors = sm.to_rgba(values_for_cmap)
 # create a proper mapping
 colordict = {t:color for t,color in zip(values_for_cmap,colors)}
 
-#%%
-# 2a. By-subject plots.
+# %% 2a. By-subject plots.
 for subject in SUBJECTS:
     
     if subject in ['sub-06', 'sub-24']:
@@ -355,34 +347,8 @@ for subject in SUBJECTS:
             else:
                 color = colordict[value[0]]
                 alpha = 1
-            
-            if use_scale:
-                
-                # get the reconstruction accuracy of the model
-                # that contains all the features which have a significant effect
-                fts = df_band.loc[(df_band['subject']==subject)&(df_band['ch_name']==ch_name)&(df_band['coef']>0)&(df_band['pvalue']<=0.05),
-                                  'feature'].values
-                
-                if len(fts) == 0:
-                    scale = 0.1
-                    color = color = np.array([0.0, 0.0, 0.0, 1.0])
-                
-                else:
-                    for mdl,mdl_fts in FEATURES.items():
-                        if sorted(list(fts)) == sorted(mdl_fts):
-     
-                            # get the r-value of that model
-                            rval = r.loc[r['model']==use_mdl]
-                            scale = rval * 4
-                            
-                        else:
-                            continue
-                    
-                
-            else:
-                # the sensors for which all the models are below zero need to go
                 scale = 0.6
-                      
+                                  
             # get coordinate from surface_infos
             coord = electrodes.loc[electrodes['ch_name']==ch_name, ['x', 'y', 'z']].values
                              
@@ -407,9 +373,8 @@ for subject in SUBJECTS:
     
     if save:
         fig.savefig(f'{FIG_PATH}/{subject}/{subject}-{band}-rvals-pcoef-electrodes.svg')
-       
-# %%        
-# 2b. All features on fsaverage (figure 6)
+               
+# %% 2b. All features on fsaverage (figure 6)
 fig,ax=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
 for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
     
@@ -441,58 +406,16 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
             r = raw_rvals.loc[(raw_rvals['subject'] == subject)&
                               (raw_rvals['ch_name'] == ch_name)]
             
+            color = colordict[value[0]]
+            alpha = 1
+            
             if pval > 0.05:
-                # bad electrode
-                alpha = 0.8
-                scale = 0.1
-                color = 'black' #np.array([0.0, 0.0, 0.0, 1.0])
+                # effect not significant
+                scale = 0.2
             
             else:
-                color = colordict[value[0]]
-                alpha = 1
-                
-                if use_scale: # use the R-value of the corresponding model to determine sensor size
-                    
-                    # get the reconstruction accuracy of the model
-                    # that contains all the features which have a significant effect
-                    # significant values
-                    fts = df_band.loc[(df_band['subject']==subject)&(df_band['ch_name']==ch_name)&(df_band['coef']>0)&(df_band['pvalue']<=0.05),
-                                      'feature'].values
-                    
-                    for mdl,mdl_fts in FEATURES.items():
-                        
-                        # find the model that fits
-                        if sorted(list(fts)+FEATURES['main_null']) == sorted(mdl_fts):
-     
-                            # get the r-value of that model
-                            rval = r.loc[r['model']==mdl, 'rvalue'].values
-                            scale = abs(1/np.log(rval)) #rval * 40
-                            
-                        else:
-                            continue
-                
-                else:
-                    scale = 0.4
+                scale = 0.4
             
-            """
-            if pval <= 0.05:
-                alpha=1
-                color=colordict[value[0]] # get color
-                    
-                if value < 0:
-                    scale = 0.4
-                else:
-                    scale = 0.4
-                
-            else:
-                alpha = 1
-                scale = 0.1
-                color = 'black'
-            
-            if len(value) == 0:
-                # bad electrode
-                continue
-            """
             # get coordinate
             coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x','y', 'z']].values
                     
@@ -518,3 +441,320 @@ plt.tight_layout()
 if save: 
     fig.savefig(f'{FIG_PATH}/{band}-rvals-pcoef-electrodes.svg')
     
+# %% sanity check figure 1 (Supplementary Figure 3): pick the smallest model 
+# then, check the reconstruction accuracy increase for each feature
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
+
+# remove the electrodes that were not included in the analyses above
+skipped = pd.read_csv(f'{RES_PATH}/{band}-rvals-negative-electrodes.csv')
+skipped_tuples = [(row['subject'], row['ch_name']) for i,row in skipped.iterrows()]
+
+filt = []
+for i,row in df_band.iterrows():
+    if (row['subject'], row['ch_name']) in skipped_tuples:
+        filt.append(False)
+    else:
+        filt.append(True)
+    
+df_band = df_band.loc[filt]
+
+difvlim = 0.001
+difnorm = mcolors.Normalize(vmin=-difvlim, vmax=difvlim)
+difsm = plt.cm.ScalarMappable(cmap=cmap, norm=difnorm)
+
+# 2b. All features on fsaverage (supplementary 3)
+fig,ax=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
+
+for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
+    
+    ### create a 'difference' model ####
+    # get the model that has this feature but no others
+    null = df_band.loc[df_band['model'] == 'main_null', 'rvalue'].values
+    
+    plot_fts = FEATURES['main_null'] + [feature]
+    for mdl,fts in FEATURES.items():
+        if fts == plot_fts:
+            plot_mdl = mdl
+    print(feature, plot_mdl)
+            
+    contrast = df_band.loc[df_band['model'] == plot_mdl, 'rvalue'].values
+ 
+    difs = contrast-null
+    difdf = df_band.loc[df_band['model'] == 'main_null'].copy()
+    difdf['model'] = ['difference']*len(difdf)
+    difdf['rvalue'] = difs
+     
+    difvalues_for_cmap = [float(t) for t in difdf['rvalue'].values]
+    difvalues_for_cmap.sort()
+    
+    # get colors corresponding to values
+    difcolors = difsm.to_rgba(difvalues_for_cmap)
+    
+    # create a proper mapping
+    difcolordict = {t:color for t,color in zip(difvalues_for_cmap,difcolors)}
+
+    # create a brain
+    brain = mne.viz.Brain(
+        'fsaverage',
+        "lh",
+        "pial",
+        subjects_dir=subjects_dir,
+        cortex='low_contrast',
+        **brain_kwargs
+    )
+    
+    for subject in SUBJECTS:
+
+        # load electrode positions
+        electrodes = electrode_df.loc[electrode_df['subject'] == subject]
+        df_ft = difdf.loc[(difdf['subject'] == subject)]
+                                     
+        for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
+                         
+            # get value
+            value = df_ft.loc[df_ft['ch_name'] == ch_name, 'rvalue'].values
+            scale = 0.4             
+            color=difcolordict[value[0]]
+                 
+            # get coordinate
+            coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x','y', 'z']].values
+
+            brain.add_foci(coord, hemi='lh', 
+                           color=color, alpha=1, 
+                           scale_factor=scale,
+                           coords_as_verts=False)
+             
+                     
+    # viz it
+    brain.show_view(row=1, elevation=130)
+    img = brain.screenshot()
+    brain.close()
+         
+    ax[ix].imshow(img)
+    ax[ix].set_axis_off()
+    ax[ix].set_title(f'{feature}')
+
+plt.suptitle('Null plus feature versus Null (raw values)')
+# plot colorbar
+plt.colorbar(difsm, cax=ax[-1], label=r'$\Delta$R$^{2}$-value', shrink=0.5)
+plt.tight_layout()
+
+if save: 
+    fig.savefig(f'{FIG_PATH}/{band}-rvals-raw-null-contrast-electrodes.svg')
+
+# %% sanity check figure 2 (Supplementary Figure 4): for every sensor, pick the largest model
+# then, check the reconstruction accuracy decrease for each feature
+difvlim = 0.001
+difnorm = mcolors.Normalize(vmin=-difvlim, vmax=difvlim)
+difsm = plt.cm.ScalarMappable(cmap=cmap, norm=difnorm)
+
+# 2b. All features on fsaverage (supplementary 3)
+fig,ax=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
+
+for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
+    
+    ### create a 'difference' model ####
+    # get the model that has this feature but no others
+    full = df_band.loc[df_band['model'] == 'main_distributional_topdown_bottomup', 'rvalue'].values
+    plot_fts = FEATURES['main_distributional_topdown_bottomup'].copy()
+    plot_fts.remove(feature)
+    for mdl,fts in FEATURES.items():
+        if fts == plot_fts:
+            plot_mdl = mdl
+    print(feature, plot_mdl)
+            
+    contrast = df_band.loc[df_band['model'] == plot_mdl, 'rvalue'].values
+ 
+    difs = full-contrast
+    difdf = df_band.loc[df_band['model'] == 'main_null'].copy()
+    difdf['model'] = ['difference']*len(difdf)
+    difdf['rvalue'] = difs
+
+    difvalues_for_cmap = [float(t) for t in difdf['rvalue'].values]
+    difvalues_for_cmap.sort()
+    
+    # get colors corresponding to values
+    difcolors = difsm.to_rgba(difvalues_for_cmap)
+    
+    # create a proper mapping
+    difcolordict = {t:color for t,color in zip(difvalues_for_cmap,difcolors)}
+
+    # create a brain
+    brain = mne.viz.Brain(
+        'fsaverage',
+        "lh",
+        "pial",
+        subjects_dir=subjects_dir,
+        cortex='low_contrast',
+        **brain_kwargs
+    )
+    
+    for subject in SUBJECTS:
+
+        # load electrode positions
+        electrodes = electrode_df.loc[electrode_df['subject'] == subject]
+        df_ft = difdf.loc[(difdf['subject'] == subject)]
+                                     
+        for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
+                         
+            # get value
+            value = df_ft.loc[df_ft['ch_name'] == ch_name, 'rvalue'].values
+            scale = 0.4             
+            color=difcolordict[value[0]]
+                 
+            # get coordinate
+            coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x','y', 'z']].values
+
+            brain.add_foci(coord, hemi='lh', 
+                           color=color, alpha=1, 
+                           scale_factor=scale,
+                           coords_as_verts=False)
+             
+                     
+    # viz it
+    brain.show_view(row=1, elevation=130)
+    img = brain.screenshot()
+    brain.close()
+         
+    ax[ix].imshow(img)
+    ax[ix].set_axis_off()
+    ax[ix].set_title(f'{feature}')
+
+plt.suptitle('Full versus Full minus feature (raw values)')
+# plot colorbar
+plt.colorbar(difsm, cax=ax[-1], label=r'$\Delta$R$^{2}$-value', shrink=0.5)
+plt.tight_layout()
+
+if save: 
+    fig.savefig(f'{FIG_PATH}/{band}-rvals-raw-full-contrast-electrodes.svg')
+
+# %% A plot with the combinations in each electrode
+combis = list([tuple(sorted(t)) for t in powerset(['surprisal', 'entropy', 'bottomup', 'topdown'])])
+
+# load the values to find the observed
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
+df_band['unique_ch_id'] = df_band['subject'] + '_' + df_band['ch_name'] # to correct for some sensors having the same name
+signi = df_band.loc[(df_band['coef'] >= 0)&(df_band['pvalue'] <= 0.05)]
+
+# a set of features   
+combicount = {combi:0 for combi in combis}
+combi_channels = {combi:[] for combi in combis}
+
+for channel in df_band['unique_ch_id'].unique():
+    ch_data = df_band.loc[df_band['unique_ch_id'] == channel]
+    
+    # get the significant features
+    fts = ch_data.loc[(ch_data['coef'] >= 0)&(ch_data['pvalue'] <= 0.05), 'feature'].values
+    combi_channels[tuple(sorted(fts))].append(channel)
+    
+fig, axes = plt.subplots(ncols=4,nrows=4, figsize=(20,35))
+
+for combi,ax in zip(combis, axes.flat):
+    
+    brain = mne.viz.Brain('fsaverage',
+                            "lh",
+                            "pial",
+                            subjects_dir=subjects_dir,
+                            cortex='gainsboro',
+                            title=str(combi),
+                            alpha=1,
+                            background="white",
+                            views=['lateral', 'medial'],
+                            size=(2000, 3200),
+                            silhouette=True,
+                            units='m')
+    
+    channels = combi_channels[combi]
+    coords = [electrode_df.loc[(electrode_df['subject'] == ch.split('_')[0])&(electrode_df['ch_name'] == ch.split('_')[1]), ['x','y','z']].values[0]
+              for ch in channels]
+    colors = [electrode_df.loc[(electrode_df['subject'] == ch.split('_')[0])&(electrode_df['ch_name'] == ch.split('_')[1]), ['r','g','b']].values[0]
+              for ch in channels]
+    
+    for coord,color in zip(coords,colors):
+        brain.add_foci(coord,hemi='lh', 
+                       color=color, alpha=1, 
+                       scale_factor=0.7,
+                       coords_as_verts=False)
+        
+    # viz it
+    brain.show_view(distance=0.3)
+    brain.show_view(row=1, elevation=130)
+    
+    img = brain.screenshot()
+    brain.close()
+        
+    ax.imshow(img)
+    ax.set_axis_off()
+    
+    if len(combi) == 0:
+        title = 'No contributing features'
+    
+    elif len(combi) == 1:
+        title = f'{combi[0]}'
+    
+    elif len(combi) == 2:
+        title = ' & '.join(combi)
+        
+    elif len(combi) == 3:
+        title = f'{combi[0]}, {combi[1]}\n& {combi[2]}'
+        
+    elif len(combi) == 4:
+        title = f'{combi[0]}, {combi[1]}\n{combi[2]} & {combi[3]}'
+    
+    ax.set_title(f'{title}\n(N = {len(channels)})')
+    
+plt.tight_layout()
+fig.savefig(f'{FIG_PATH}/{band}-rvals-feature-combinations.svg')
+
+#%% Grouping for 'syntax' and 'statistics'
+synt_combis = [('bottomup',),  ('topdown',), ('bottomup', 'topdown')]
+stat_combis = [ ('surprisal',), ('entropy',),  ('entropy', 'surprisal'),]
+syntstat = [('bottomup', 'surprisal'),  ('surprisal', 'topdown'), ('bottomup', 'entropy'),
+            ('entropy', 'topdown'), ('bottomup', 'entropy', 'surprisal'),
+             ('entropy', 'surprisal', 'topdown'), ('bottomup', 'surprisal', 'topdown'),
+             ('bottomup', 'entropy', 'topdown'), ('bottomup', 'entropy', 'surprisal', 'topdown') ]
+
+fig,axes=plt.subplots(ncols=3, figsize=(15,10))
+for combitype,title,ax in zip([synt_combis, stat_combis, syntstat], 
+                              ['syntax', 'probability', 'both'], axes):
+    
+    nchan=0
+    brain = mne.viz.Brain('fsaverage',
+                            "lh",
+                            "pial",
+                            subjects_dir=subjects_dir,
+                            cortex='gainsboro',
+                            alpha=1,
+                            background="white",
+                            views=['lateral', 'medial'],
+                            size=(2000, 3200),
+                            silhouette=True,
+                            units='m')
+        
+    for combi in combitype:
+        channels = combi_channels[combi]
+        nchan += len(channels)
+        coords = [electrode_df.loc[(electrode_df['subject'] == ch.split('_')[0])&(electrode_df['ch_name'] == ch.split('_')[1]), ['x','y','z']].values[0]
+                  for ch in channels]
+        colors = [electrode_df.loc[(electrode_df['subject'] == ch.split('_')[0])&(electrode_df['ch_name'] == ch.split('_')[1]), ['r','g','b']].values[0]
+                  for ch in channels]
+        
+        for coord,color in zip(coords,colors):
+            brain.add_foci(coord,hemi='lh', 
+                           color=color, alpha=1, 
+                           scale_factor=0.7,
+                           coords_as_verts=False)
+                 
+    # viz it
+    brain.show_view(distance=0.3)
+    brain.show_view(row=1, elevation=130)
+    
+    img = brain.screenshot()
+    brain.close()
+        
+    ax.imshow(img)
+    ax.set_axis_off()
+    ax.set_title(f'{title}\n(N = {nchan})')
+    
+fig.savefig(f'{FIG_PATH}/{band}-rvals-syntax-probability.svg')
+       

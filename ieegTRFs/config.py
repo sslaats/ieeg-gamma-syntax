@@ -45,25 +45,6 @@ FEATURES = {"main_null":["envelope","onset","wf"],
             }
 
 
-FEATURES_WO = {"wo_null":["envelope","onset","wf", "wordorder"],
-            "wo_surprisal":["envelope","onset","wf", "wordorder","surprisal"],
-            "wo_entropy":["envelope","onset","wf", "wordorder","entropy"],
-            "wo_distributional":["envelope","onset","wf", "wordorder","surprisal","entropy"],
-            "wo_topdown":["envelope","onset","wf", "wordorder","topdown"],
-            "wo_bottomup":["envelope","onset","wf", "wordorder","bottomup"],
-            "wo_topdown_bottomup":["envelope","onset","wf", "wordorder","bottomup","topdown"],
-            "wo_surprisal_topdown":["envelope","onset","wf", "wordorder","surprisal","topdown"],
-            "wo_surprisal_bottomup":["envelope","onset","wf", "wordorder","surprisal","bottomup"],
-            "wo_surprisal_topdown_bottomup":["envelope","onset","wf", "wordorder","surprisal","bottomup","topdown"],
-            "wo_entropy_topdown":["envelope","onset","wf", "wordorder","entropy","topdown"],
-            "wo_entropy_bottomup":["envelope","onset","wf", "wordorder","entropy","bottomup"],
-            "wo_entropy_topdown_bottomup":["envelope","onset","wf", "wordorder","entropy","bottomup","topdown"],
-            "wo_distributional_topdown":["envelope","onset","wf", "wordorder","surprisal","entropy","topdown"],
-            "wo_distributional_bottomup":["envelope","onset","wf", "wordorder","surprisal","entropy","bottomup"],
-            "wo_distributional_topdown_bottomup":["envelope","onset","wf", "wordorder","surprisal","entropy","bottomup","topdown"]
-            }
-
-
 # we fit all possible split models and evaluate per parcel according to
 # the features that contributed to that parcel
 # for every model, we also fit the 1000 split features
@@ -87,27 +68,6 @@ FEATURES_SPLIT = {  "split_surprisal_topdown":               ["envelope","onset"
                     "split_distributional_topdown_surprisal_bottomup":   ["envelope","onset","wf","surprisal","entropy", "topdown","bottomup_high_surprisal", "bottomup_low_surprisal"],
                     "split_distributional_topdown_entropy_bottomup":     ["envelope","onset","wf","surprisal","entropy", "topdown", "bottomup_high_entropy", "bottomup_low_entropy"],
                     }
-
-FEATURES_SPLIT_REVERSED = { "split_surprisal_topdown_REV":               ["envelope","onset","wf","surprisal","topdown_low_surprisal", "topdown_high_surprisal"],
-                            "split_surprisal_bottomup_REV":              ["envelope","onset","wf","surprisal","bottomup_low_surprisal", "bottomup_high_surprisal"],
-                            "split_surprisal_topdown_bottomup_REV":      ["envelope","onset","wf","surprisal","topdown", "bottomup_low_surprisal", "bottomup_high_surprisal"],
-                            "split_surprisal_bottomup_topdown_REV":      ["envelope","onset","wf","surprisal","bottomup","topdown_low_surprisal", "topdown_high_surprisal"],
-                          
-                            "split_entropy_topdown_REV":                 ["envelope","onset","wf","entropy","topdown_low_entropy", "topdown_high_entropy"],
-                            "split_entropy_bottomup_REV":                ["envelope","onset","wf","entropy","bottomup_low_entropy", "bottomup_high_entropy"],
-                            "split_entropy_topdown_bottomup_REV":        ["envelope","onset","wf","entropy","topdown","bottomup_low_entropy", "bottomup_high_entropy"],
-                            "split_entropy_bottomup_topdown_REV":        ["envelope","onset","wf","entropy","bottomup", "topdown_low_entropy", "topdown_high_entropy"],
-                            
-                            "split_distributional_surprisal_topdown_REV": ["envelope","onset","wf","surprisal","entropy","topdown_low_surprisal", "topdown_high_surprisal"],
-                            "split_distributional_entropy_topdown_REV":   ["envelope","onset","wf","surprisal","entropy","topdown_low_entropy", "topdown_high_entropy"],
-                            "split_distributional_surprisal_bottomup_REV":["envelope","onset","wf","surprisal","entropy","bottomup_low_surprisal", "bottomup_high_surprisal"],
-                            "split_distributional_entropy_bottomup_REV":  ["envelope","onset","wf","surprisal","entropy","bottomup_low_entropy", "bottomup_high_entropy"],
-                            
-                            "split_distributional_bottomup_surprisal_topdown_REV":   ["envelope","onset","wf","surprisal","entropy","bottomup","topdown_low_surprisal", "topdown_high_surprisal"],
-                            "split_distributional_bottomup_entropy_topdown_REV":     ["envelope","onset","wf","surprisal","entropy","bottomup","topdown_low_entropy", "topdown_high_entropy"],
-                            "split_distributional_topdown_surprisal_bottomup_REV":   ["envelope","onset","wf","surprisal","entropy", "topdown","bottomup_low_surprisal", "bottomup_high_surprisal"],
-                            "split_distributional_topdown_entropy_bottomup_REV":     ["envelope","onset","wf","surprisal","entropy", "topdown", "bottomup_low_entropy", "bottomup_high_entropy"],
-                            }
 
 # required features from main analysis for split analysis
 SPLIT_MAP = {       "split_surprisal_topdown":               ['surprisal', 'topdown'],

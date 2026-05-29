@@ -19,7 +19,6 @@ import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 
 # %% settings
-
 # all used vertices for color mapping and indexing
 electrode_df = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/electrodes-locs-affine-rgb.csv')
 plt.rcParams['font.size'] = 22
