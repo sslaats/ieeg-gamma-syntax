@@ -14,4 +14,4 @@ source activate mne
 
 cd /home/users/s/slaats/Documents/code/ieeg-gamma-syntax/
 
-python stats-split-trfs-electrodes-save.py 
+python stats-split-trfs.py 
