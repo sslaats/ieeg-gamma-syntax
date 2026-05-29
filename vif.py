@@ -8,13 +8,11 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
-import scipy.stats as stats
-import itertools
-import os
+from ieegTRFs.config import *
 
 # %% load the features
-lexfeat = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/lexicalfeatures.csv')
-syntfeat = pd.read_csv('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/syntacticfeatures.csv')
+lexfeat = pd.read_csv(f'{DATA_PATH}/stimuli/annotations/sound/lexicalfeatures.csv')
+syntfeat = pd.read_csv(f'{DATA_PATH}/stimuli/annotations/sound/syntacticfeatures.csv')
 
 # add wordorder
 syntfeat['wordorder']=np.hstack([np.array(range(1,len(syntfeat.loc[syntfeat['sentence_id']==sent_id])+1)) for sent_id in syntfeat['sentence_id'].unique()])
@@ -64,7 +62,7 @@ for item in bars.get_xticklabels():
 sns.despine()
 fig.tight_layout()
 
-fig.savefig('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/vif-withleftcorner-wordorder.svg')
+fig.savefig(f'{FIG_PATH}/vif-withleftcorner-wordorder.svg')
 
 print('COMPLETE VIF:', np.diagonal(total_inv))
 
@@ -108,6 +106,6 @@ for item in bars.get_xticklabels():
 sns.despine()
 fig.tight_layout()
 
-fig.savefig('C:/Users/slaats/Documents/data/ds003688/stimuli/annotations/sound/vif-noleftcorner-wordorder.svg')
+fig.savefig(f'{FIG_PATH}/vif-noleftcorner-wordorder.svg')
 
 print('COMPLETE VIF:', np.diagonal(total_inv))
