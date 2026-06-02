@@ -283,7 +283,7 @@ plt.colorbar(difsm, cax=ax[-1], label=r'$\Delta$R$^{2}$-value', shrink=0.5)
 if save:
     fig.savefig(f'{FIG_PATH}/{band}-rvals-raw-electrodes.svg')
         
-# %% 2. visualize the coefficients effects for each feature
+# %% 2. visualize the t-values for each feature
 df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 raw_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
 
@@ -309,7 +309,7 @@ colors = sm.to_rgba(values_for_cmap)
 # create a proper mapping
 colordict = {t:color for t,color in zip(values_for_cmap,colors)}
 
-# %% 2a. By-subject plots.
+# 2a. By-subject plots.
 for subject in SUBJECTS:
     
     if subject in ['sub-06', 'sub-24']:
@@ -441,7 +441,111 @@ plt.tight_layout()
 if save: 
     fig.savefig(f'{FIG_PATH}/{band}-rvals-pcoef-electrodes.svg')
     
-# %% sanity check figure 1 (Supplementary Figure 3): pick the smallest model 
+# %% Visualize the coefficients per feature
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
+raw_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
+
+t_scale=False
+
+# we choose 97.5% of the data as the cutoff for the colors
+# since there are some extreme values
+vlim = np.percentile(df_band['coef'], 97.5)
+t_vlim = np.percentile(df_band['tvalue'], 97.5)
+  
+# define color mapping 
+# Setting up the colormap
+cmap = plt.get_cmap('seismic')
+norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
+
+# create a scalar mappable
+sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+  
+# map the t-values onto the colormap
+values_for_cmap = [float(t) for t in df_band['coef'].values]
+values_for_cmap.sort()
+
+# get colors corresponding to values
+colors = sm.to_rgba(values_for_cmap)
+
+# create a proper mapping
+colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+
+
+fig,ax=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
+for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
+    
+    # create a brain
+    fsavbrain = mne.viz.Brain(
+        'fsaverage',
+        "lh",
+        "pial",
+        subjects_dir=subjects_dir,
+        cortex='low_contrast',
+        **brain_kwargs
+    )
+
+    for subject in SUBJECTS:
+        
+        # get electrode positions
+        electrodes = electrode_df.loc[electrode_df['subject'] == subject]
+        
+        # get the values for this subject
+        df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['feature'] == feature)]
+
+        # loop over the channels
+        for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
+            
+            # get value
+            value = df_ft.loc[df_ft['ch_name'] == ch_name, 'coef'].values
+            pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
+            
+            r = raw_rvals.loc[(raw_rvals['subject'] == subject)&
+                              (raw_rvals['ch_name'] == ch_name)]
+            
+            color = colordict[value[0]]
+            alpha = 1
+            
+            tval =  df_ft.loc[df_ft['ch_name'] == ch_name, 'tvalue'].values
+            
+            if pval > 0.05:
+                   # effect not significant
+                   scale = 0.2
+            else:
+                if t_scale:
+                    if t >= t_vlim:
+                        scale = 0.2 + abs(t_vlim)/20
+                    else:
+                        scale = 0.2 + abs(t)/20
+                        
+                else:
+                    scale = 0.4
+            
+            # get coordinate
+            coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x','y', 'z']].values
+                    
+            fsavbrain.add_foci(coord, hemi='lh', 
+                           color=color, alpha=alpha, 
+                           scale_factor=scale,
+                           coords_as_verts=False
+                           )
+                    
+    # viz it
+    fsavbrain.show_view(row=1, elevation=130)
+    img = fsavbrain.screenshot()
+    fsavbrain.close()
+    
+    ax[ix].imshow(img)
+    ax[ix].set_axis_off()
+    ax[ix].set_title(feature, fontdict={'fontsize': 'large'})
+    
+# plot colorbar
+plt.colorbar(sm, cax=ax[-1], label='Coef. (a.u.)', shrink=0.5)
+plt.tight_layout()
+
+if save: 
+    fig.savefig(f'{FIG_PATH}/{band}-rvals-pcoef-coefs-electrodes.svg')
+
+# %% sanity check figure 1: pick the smallest model 
 # then, check the reconstruction accuracy increase for each feature
 df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
 
@@ -628,6 +732,35 @@ plt.tight_layout()
 if save: 
     fig.savefig(f'{FIG_PATH}/{band}-rvals-raw-full-contrast-electrodes.svg')
 
+# %% Tiny comparison between increases/decreases for full/null
+# a histogram does not show much (a lot of zeros)
+for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
+    
+    # full 
+    full = df_band.loc[df_band['model'] == 'main_distributional_topdown_bottomup', 'rvalue'].values
+    plot_fts = FEATURES['main_distributional_topdown_bottomup'].copy()
+    plot_fts.remove(feature)
+    for mdl,fts in FEATURES.items():
+        if fts == plot_fts:
+            plot_mdl = mdl
+            
+    contrast = df_band.loc[df_band['model'] == plot_mdl, 'rvalue'].values
+ 
+    fulldifs = full-contrast
+    
+    # null increases
+    null = df_band.loc[df_band['model'] == 'main_null', 'rvalue'].values
+    
+    plot_fts = FEATURES['main_null'] + [feature]
+    for mdl,fts in FEATURES.items():
+        if fts == plot_fts:
+            plot_mdl = mdl
+           
+    contrast = df_band.loc[df_band['model'] == plot_mdl, 'rvalue'].values
+ 
+    nulldifs = contrast-null
+    print(f'{feature}: null difference = {np.mean(nulldifs)}, full difference = {np.mean(fulldifs)}, mean difference between these = {np.mean(nulldifs-fulldifs)}')
+        
 # %% A plot with the combinations in each electrode
 combis = list([tuple(sorted(t)) for t in powerset(['surprisal', 'entropy', 'bottomup', 'topdown'])])
 
@@ -757,4 +890,83 @@ for combitype,title,ax in zip([synt_combis, stat_combis, syntstat],
     ax.set_title(f'{title}\n(N = {nchan})')
     
 fig.savefig(f'{FIG_PATH}/{band}-rvals-syntax-probability.svg')
-       
+     
+#%% The relationship between the r-value of the null model, the coefficient, and the t-value
+df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
+raw_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
+
+# we choose 97.5% of the data as the cutoff for the colors
+# since there are some extreme values
+vlim = np.percentile(df_band['coef'], 97.5)
+  
+# define color mapping 
+# Setting up the colormap
+cmap = plt.get_cmap('seismic')
+norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
+
+# create a scalar mappable
+sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+  
+# map the t-values onto the colormap
+values_for_cmap = [float(t) for t in df_band['coef'].values]
+values_for_cmap.sort()
+
+# get colors corresponding to values
+colors = sm.to_rgba(values_for_cmap)
+
+# create a proper mapping
+colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+
+fig,axes=plt.subplots(ncols=5, figsize=(20,7.5), width_ratios=[1,1,1,1,0.07])
+
+for ax,feature in zip(axes,['surprisal', 'entropy', 'bottomup', 'topdown']):
+
+    ax.axhline(0, color='gray', lw=1, ls='--', zorder=0)
+    ax.set_xscale('log')
+    ax.set_ylim(-50.5, 32)
+    
+    if feature == 'surprisal':
+        legend_elements = [Line2D([0],[0], color='w', markeredgecolor='k', marker='x',label='*', markersize=10, linewidth=2),
+                           Line2D([0],[0], color='w', markeredgecolor='k', marker='+', label='N.S.', markersize=10, linewidth=2)]
+        ax.legend(handles=legend_elements, frameon=False, loc='lower left')
+    else:
+        ax.yaxis.set_visible(False)
+        
+    #ax.set_yscale('symlog')
+
+    for subject in SUBJECTS:
+        
+        coefs = df_band.loc[(df_band['feature'] == feature)&(df_band['subject']==subject)]
+        
+        for ch_name in coefs['ch_name'].unique():
+            p = coefs.loc[coefs['ch_name']==ch_name, 'pvalue'].values
+            
+            if p > 0.05:
+                size=60
+                alpha=1
+                marker='+'
+                width=1
+                
+            else:
+                size=70
+                width=2
+                alpha=1
+                marker='x'
+            t = coefs.loc[coefs['ch_name']==ch_name, 'tvalue'].values
+            c = coefs.loc[coefs['ch_name']==ch_name, 'coef'].values
+            r = raw_rvals.loc[(raw_rvals['subject']==subject)&(raw_rvals['ch_name']==ch_name)&(raw_rvals['model']=='main_null'),'rvalue'].values #raw_means.loc[(raw_means['subject']==subject)&(raw_means['ch_name']==ch_name), 'r_mean'].values
+            
+            ax.scatter(r, t, marker=marker, s=size, linewidths=width, color=colordict[c[0]],alpha=alpha)
+            
+    ax.set_xlabel('R$^{2}$-value of base model')
+    ax.set_ylabel('t-value')
+    ax.set_title(feature)
+    
+plt.colorbar(sm, cax=axes[-1], label='Coef. (a.u.)', shrink=0.5)
+plt.tight_layout()
+sns.despine()
+
+fig.savefig(f'{FIG_PATH}/{band}-rval-coef-tval-relationship.svg')
+
+# %% spatial analysis
+
