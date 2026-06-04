@@ -7,6 +7,8 @@ Created on Tue Oct 21 09:42:27 2025
 import numpy as np
 import pandas as pd
 import mne
+import scipy
+import sklearn
 
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
@@ -441,7 +443,7 @@ plt.tight_layout()
 if save: 
     fig.savefig(f'{FIG_PATH}/{band}-rvals-pcoef-electrodes.svg')
     
-# %% Visualize the coefficients per feature
+# %% 3. Visualize the coefficients per feature
 df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 raw_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
 
@@ -891,6 +893,102 @@ for combitype,title,ax in zip([synt_combis, stat_combis, syntstat],
     
 fig.savefig(f'{FIG_PATH}/{band}-rvals-syntax-probability.svg')
      
+# %% correlations between coefficients of all features
+# first we yeo-transform because the data a
+all_coefs = df_band.pivot(columns='feature', values='coef', index=['subject', 'ch_name'])
+all_coefs_yeo = pd.concat([pd.Series(scipy.stats.yeojohnson(all_coefs[ft].values)[0], name=ft) for ft in all_coefs.columns.values],axis=1)
+
+def get_corr_pvalue(x,y):
+    return scipy.stats.pearsonr(x,y)[1]
+
+coef_corr = all_coefs_yeo.corr()
+pvals = all_coefs_yeo.corr(method=get_corr_pvalue)
+
+annots = coef_corr.copy()
+
+for rowix,(ftname,feat_row) in enumerate(coef_corr.iterrows()):
+    for colix,feat in enumerate(feat_row):
+        annots.iloc[rowix,colix] = f'{np.round(coef_corr.iloc[rowix,colix],3)}\np={np.round(pvals.iloc[rowix,colix],3)}'
+        
+mask = np.triu(np.ones_like(coef_corr, dtype=bool))
+
+fig,ax = plt.subplots(figsize=(7.5,7.5))
+heat = sns.heatmap(coef_corr, vmin=-1, vmax=1, center = 0,
+                 cmap = 'coolwarm', #sns.diverging_palette(220,20, n=200),
+                 square = True,
+                 annot = True,
+                 ax = ax,
+                 mask = mask,
+                 linewidths=.5,
+                 cbar = True,
+                 fmt='.2f',
+                 cbar_kws = {'shrink':.5})
+
+# Update the heatmap labels with correlation coefficients and p-values
+for i in range(coef_corr.shape[0]):
+    for j in range(coef_corr.shape[1]):
+        if i >= j:
+            continue
+        corr = '{:f}'.format(coef_corr.iloc[i, j]),
+        pval = pvals.iloc[i, j]
+    
+        ax.text(i+0.5, j+0.7, f'(p={np.round(pval,3)})', ha='center', va='center', fontsize=14, color='black')
+
+
+for item in heat.get_xticklabels():
+    item.set_rotation(45)
+    
+for item in heat.get_yticklabels():
+    item.set_rotation(45)
+    
+plt.tight_layout()
+#ax.set_title("Pearson's R between coefficients")
+fig.savefig(f'{FIG_PATH}/{band}-coef-correlations.svg')
+
+# %% Visualize the relationships per effect
+all_tvals = df_band.pivot(columns='feature', values='tvalue', index=['subject', 'ch_name'])
+
+fig,axes=plt.subplots(ncols=3, nrows=2,figsize=(15,7.5), sharex=True, sharey=True)
+ax=axes.flat
+
+ax_ix=0
+used = []
+for x_ft in coef_corr.columns.values:
+    for y_ft in coef_corr.columns.values:
+        if x_ft == y_ft:
+            continue
+        elif sorted([x_ft,y_ft]) in used:
+            continue
+        else:
+
+            ax[ax_ix].scatter(all_coefs_yeo[x_ft],all_coefs_yeo[y_ft], 
+                              linewidth=2, marker='x',s=60,alpha=0.5,
+                              color=sns.color_palette('colorblind')[3])
+            ax[ax_ix].set_xlabel(x_ft)
+            ax[ax_ix].set_ylabel(y_ft)
+            ax[ax_ix].axhline(0, lw=2, ls='--',zorder=0, color='grey')
+            ax[ax_ix].axvline(0, lw=2, ls='--',zorder=0, color='grey')
+            
+            p_ = pvals.loc[x_ft,y_ft]
+            c_ = coef_corr.loc[x_ft,y_ft]
+            
+            if p_ < 0.001:
+                ax[ax_ix].set_title(f'{x_ft}/{y_ft}\nr={np.round(c_,3)}***')
+            elif p_ < 0.01:
+                ax[ax_ix].set_title(f'{x_ft}/{y_ft}\nr={np.round(c_,3)}**')
+            elif p_ <= 0.05:
+                ax[ax_ix].set_title(f'{x_ft}/{y_ft}\nr={np.round(c_,3)}*')
+
+            else:
+                ax[ax_ix].set_title(f'{x_ft}/{y_ft}\nr={np.round(c_,3)}')
+            used.append(sorted([x_ft, y_ft]))
+            ax_ix += 1 
+            
+sns.despine()
+plt.tight_layout()
+fig.savefig(f'{FIG_PATH}/{band}-coef-correlations-scatter.svg')  
+
+
 #%% The relationship between the r-value of the null model, the coefficient, and the t-value
 df_band = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 raw_rvals = pd.read_csv(f'{RES_PATH}/{band}-rvals-electrodes-R2.csv')
@@ -917,12 +1015,24 @@ colors = sm.to_rgba(values_for_cmap)
 # create a proper mapping
 colordict = {t:color for t,color in zip(values_for_cmap,colors)}
 
+# yeo-johnson transform the variables
+r_base = raw_rvals.loc[raw_rvals['model']=='main_null']
+r_base['r_yeo'] = scipy.stats.yeojohnson(r_base['rvalue'])[0]
+df_band['t_yeo'] = np.zeros(len(df_band))
+df_band['c_yeo'] = np.zeros(len(df_band))
+
+for feature in ['surprisal', 'entropy', 'bottomup', 'topdown']:
+
+    df_band.loc[df_band['feature'] == feature, 't_yeo'] = scipy.stats.yeojohnson(df_band.loc[df_band['feature'] == feature,'tvalue'])[0]
+    df_band.loc[df_band['feature'] == feature,'c_yeo'] = scipy.stats.yeojohnson(df_band.loc[df_band['feature'] == feature,'coef'])[0]
+
+# first, we plot the values raw.
 fig,axes=plt.subplots(ncols=5, figsize=(20,7.5), width_ratios=[1,1,1,1,0.07])
 
 for ax,feature in zip(axes,['surprisal', 'entropy', 'bottomup', 'topdown']):
 
     ax.axhline(0, color='gray', lw=1, ls='--', zorder=0)
-    ax.set_xscale('log')
+    #ax.set_xscale('log')
     ax.set_ylim(-50.5, 32)
     
     if feature == 'surprisal':
@@ -932,8 +1042,6 @@ for ax,feature in zip(axes,['surprisal', 'entropy', 'bottomup', 'topdown']):
     else:
         ax.yaxis.set_visible(False)
         
-    #ax.set_yscale('symlog')
-
     for subject in SUBJECTS:
         
         coefs = df_band.loc[(df_band['feature'] == feature)&(df_band['subject']==subject)]
@@ -952,13 +1060,14 @@ for ax,feature in zip(axes,['surprisal', 'entropy', 'bottomup', 'topdown']):
                 width=2
                 alpha=1
                 marker='x'
+                
             t = coefs.loc[coefs['ch_name']==ch_name, 'tvalue'].values
             c = coefs.loc[coefs['ch_name']==ch_name, 'coef'].values
-            r = raw_rvals.loc[(raw_rvals['subject']==subject)&(raw_rvals['ch_name']==ch_name)&(raw_rvals['model']=='main_null'),'rvalue'].values #raw_means.loc[(raw_means['subject']==subject)&(raw_means['ch_name']==ch_name), 'r_mean'].values
+            r = r_base.loc[(r_base['subject']==subject)&(r_base['ch_name']==ch_name),'rvalue'].values #raw_means.loc[(raw_means['subject']==subject)&(raw_means['ch_name']==ch_name), 'r_mean'].values
             
             ax.scatter(r, t, marker=marker, s=size, linewidths=width, color=colordict[c[0]],alpha=alpha)
-            
-    ax.set_xlabel('R$^{2}$-value of base model')
+
+    ax.set_xlabel('R$^{2}$-value\nof base model')
     ax.set_ylabel('t-value')
     ax.set_title(feature)
     
@@ -966,7 +1075,297 @@ plt.colorbar(sm, cax=axes[-1], label='Coef. (a.u.)', shrink=0.5)
 plt.tight_layout()
 sns.despine()
 
-fig.savefig(f'{FIG_PATH}/{band}-rval-coef-tval-relationship.svg')
+fig.savefig(f'{FIG_PATH}/{band}-rval-coef-tval-relationship-RAW.svg')
 
-# %% spatial analysis
+# %% all yeo johnson transformed
+# we choose 97.5% of the data as the cutoff for the colors
+# since there are some extreme values
+vlim = np.percentile(df_band['c_yeo'], 97.5)
+  
+# define color mapping 
+# Setting up the colormap
+cmap = plt.get_cmap('seismic')
+norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
+
+# create a scalar mappable
+sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+  
+# map the t-values onto the colormap
+values_for_cmap = [float(t) for t in df_band['c_yeo'].values]
+values_for_cmap.sort()
+
+# get colors corresponding to values
+colors = sm.to_rgba(values_for_cmap)
+
+# create a proper mapping
+colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+
+fig,axes=plt.subplots(ncols=5, figsize=(20,7.5), width_ratios=[1,1,1,1,0.07])
+
+for ax,feature in zip(axes,['surprisal', 'entropy', 'bottomup', 'topdown']):
+
+    ax.axhline(0, color='gray', lw=1, ls='--', zorder=0)
+    #ax.set_xscale('log')
+    ax.set_ylim(-50.5, 32)
+    
+    if feature == 'surprisal':
+        legend_elements = [Line2D([0],[0], color='w', markeredgecolor='k', marker='x',label='*', markersize=10, linewidth=2),
+                           Line2D([0],[0], color='w', markeredgecolor='k', marker='+', label='N.S.', markersize=10, linewidth=2)]
+        ax.legend(handles=legend_elements, frameon=False, loc='lower left')
+    else:
+        ax.yaxis.set_visible(False)
+        
+    for subject in SUBJECTS:
+        
+        coefs = df_band.loc[(df_band['feature'] == feature)&(df_band['subject']==subject)]
+        
+        for ch_name in coefs['ch_name'].unique():
+            p = coefs.loc[coefs['ch_name']==ch_name, 'pvalue'].values
+            
+            if p > 0.05:
+                size=60
+                alpha=1
+                marker='+'
+                width=1
+                
+            else:
+                size=70
+                width=2
+                alpha=1
+                marker='x'
+                
+            t = coefs.loc[coefs['ch_name']==ch_name, 't_yeo'].values
+            c = coefs.loc[coefs['ch_name']==ch_name, 'c_yeo'].values
+            r = r_base.loc[(r_base['subject']==subject)&(r_base['ch_name']==ch_name),'r_yeo'].values #raw_means.loc[(raw_means['subject']==subject)&(raw_means['ch_name']==ch_name), 'r_mean'].values
+            
+            ax.scatter(r, t, marker=marker, s=size, linewidths=width, color=colordict[c[0]],alpha=alpha)
+
+    ax.set_xlabel('R$^{2}$-value\nof base model')
+    ax.set_ylabel('t-value')
+    ax.set_title(feature)
+    
+plt.colorbar(sm, cax=axes[-1], label='Coef. (a.u.)', shrink=0.5)
+plt.tight_layout()
+sns.despine()
+
+fig.savefig(f'{FIG_PATH}/{band}-rval-coef-tval-relationship-YEO.svg')
+
+# %% Reveresd plot: colors are the t-values, with coefficients on y
+# we choose 97.5% of the data as the cutoff for the colors
+# since there are some extreme values
+vlim = np.percentile(df_band['t_yeo'], 97.5)
+  
+# define color mapping 
+# Setting up the colormap
+cmap = plt.get_cmap('seismic')
+norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
+
+# create a scalar mappable
+sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+  
+# map the t-values onto the colormap
+values_for_cmap = [float(t) for t in df_band['t_yeo'].values]
+values_for_cmap.sort()
+
+# get colors corresponding to values
+colors = sm.to_rgba(values_for_cmap)
+
+# create a proper mapping
+colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+
+fig,axes=plt.subplots(ncols=5, figsize=(20,7.5), width_ratios=[1,1,1,1,0.07])
+
+for ax,feature in zip(axes,['surprisal', 'entropy', 'bottomup', 'topdown']):
+
+    ax.axhline(0, color='gray', lw=1, ls='--', zorder=0)
+    #ax.set_xscale('log')
+    ax.set_ylim(-0.004, 0.005)
+    
+    if feature == 'surprisal':
+        legend_elements = [Line2D([0],[0], color='w', markeredgecolor='k', marker='x',label='*', markersize=10, linewidth=2),
+                           Line2D([0],[0], color='w', markeredgecolor='k', marker='+', label='N.S.', markersize=10, linewidth=2)]
+        ax.legend(handles=legend_elements, frameon=False, loc='lower left')
+    else:
+        ax.yaxis.set_visible(False)
+        
+    for subject in SUBJECTS:
+        
+        coefs = df_band.loc[(df_band['feature'] == feature)&(df_band['subject']==subject)]
+        
+        for ch_name in coefs['ch_name'].unique():
+            p = coefs.loc[coefs['ch_name']==ch_name, 'pvalue'].values
+            
+            if p > 0.05:
+                size=60
+                alpha=1
+                marker='+'
+                width=1
+                
+            else:
+                size=70
+                width=2
+                alpha=1
+                marker='x'
+                
+            t = coefs.loc[coefs['ch_name']==ch_name, 't_yeo'].values
+            c = coefs.loc[coefs['ch_name']==ch_name, 'c_yeo'].values
+            r = r_base.loc[(r_base['subject']==subject)&(r_base['ch_name']==ch_name),'r_yeo'].values #raw_means.loc[(raw_means['subject']==subject)&(raw_means['ch_name']==ch_name), 'r_mean'].values
+            
+            ax.scatter(r, c, marker=marker, s=size, linewidths=width, color=colordict[t[0]],alpha=alpha)
+
+    ax.set_xlabel('R$^{2}$-value\nof base model')
+    ax.set_ylabel('Coef. (a.u.)')
+    ax.set_title(feature)
+    
+plt.colorbar(sm, cax=axes[-1], label='T-value', shrink=0.5)
+plt.tight_layout()
+sns.despine()
+
+fig.savefig(f'{FIG_PATH}/{band}-rval-coef-tval-relationship-YEO-Reversed.svg')
+
+# %% Yeo Johnson transformed correlation analysis
+for feature in ['surprisal', 'entropy', 'bottomup', 'topdown']:
+    
+    allc = df_band.loc[df_band['feature']==feature, 'c_yeo'].values
+    allt = df_band.loc[df_band['feature']==feature, 't_yeo'].values
+        
+    allr = []
+    for subject in SUBJECTS:
+        for ch_name in df_band.loc[df_band['subject']==subject,'ch_name'].unique():
+            allr.append(r_base.loc[(r_base['subject']==subject)&
+                                   (r_base['ch_name']==ch_name),'r_yeo'].values[0])
+    
+    allr = np.asarray(allr)
+    
+    print(feature, 'absolute values and log transformed')
+
+    cr = scipy.stats.pearsonr(allc, allr)
+    tr = scipy.stats.pearsonr(allt, allr)
+    
+    print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue,10)}')
+    print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue,10)}') 
+
+    # correlation for negative and positive coefficients
+    # negative first
+    allc = df_band.loc[(df_band['feature']==feature)&(df_band['coef'] < 0), 'c_yeo'].values
+    allt = df_band.loc[(df_band['feature']==feature)&(df_band['coef'] < 0), 't_yeo'].values
+        
+    allr = []
+    for subject in SUBJECTS:
+        for ch_name in df_band.loc[(df_band['subject']==subject)&
+                                   (df_band['feature']==feature)&
+                                   (df_band['coef'] < 0),'ch_name'].unique():
+            allr.append(r_base.loc[(r_base['subject']==subject)&
+                                   (r_base['ch_name']==ch_name),'r_yeo'].values[0])
+    
+    allr = np.asarray(allr)
+    
+    cr = scipy.stats.pearsonr(allc, allr)
+    tr = scipy.stats.pearsonr(allt, allr)
+    
+    print(feature, 'negative coefficients')
+    print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue,10)}')
+    print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue,10)}') 
+        
+    # positive
+    allc = df_band.loc[(df_band['feature']==feature)&(df_band['coef'] > 0), 'c_yeo'].values
+    allt = df_band.loc[(df_band['feature']==feature)&(df_band['coef'] > 0), 't_yeo'].values
+        
+    allr = []
+    for subject in SUBJECTS:
+        for ch_name in df_band.loc[(df_band['subject']==subject)&
+                                   (df_band['feature']==feature)&
+                                   (df_band['coef'] > 0),'ch_name'].unique():
+            allr.append(r_base.loc[(r_base['subject']==subject)&
+                                   (r_base['ch_name']==ch_name),'r_yeo'].values[0])
+    
+    allr = np.asarray(allr)
+    
+    cr = scipy.stats.pearsonr(allc, allr)
+    tr = scipy.stats.pearsonr(allt, allr)
+    
+    print(feature, 'positive coefficients')
+    print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue,10)}')
+    print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue,10)}') 
+    print()
+    
+# %% absolute values
+# we choose 97.5% of the data as the cutoff for the colors
+# since there are some extreme values
+vlim = np.percentile(df_band['coef'], 97.5)
+  
+# define color mapping 
+# Setting up the colormap
+cmap = plt.get_cmap('seismic')
+norm = mcolors.Normalize(vmin=-vlim, vmax=vlim)
+
+# create a scalar mappable
+sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+  
+# map the t-values onto the colormap
+values_for_cmap = [float(t) for t in df_band['coef'].values]
+values_for_cmap.sort()
+
+# get colors corresponding to values
+colors = sm.to_rgba(values_for_cmap)
+
+# create a proper mapping
+colordict = {t:color for t,color in zip(values_for_cmap,colors)}
+
+fig,axes=plt.subplots(ncols=5, figsize=(20,7.5), width_ratios=[1,1,1,1,0.07])
+
+# normalize the r-values to avoid negatives
+r_base = raw_rvals.loc[raw_rvals['model']=='main_null']
+r_base['r_minmax'] = sklearn.preprocessing.minmax_scale(r_base['rvalue'])
+r_base['r_yeo'] = scipy.stats.yeojohnson(r_base['rvalue'])[0]
+
+for ax,feature in zip(axes,['surprisal', 'entropy', 'bottomup', 'topdown']):
+
+    ax.axhline(0, color='gray', lw=1, ls='--', zorder=0)
+    #ax.set_ylim(0.00299, 50.2)
+    ax.set_ylim(-0.001, 50.2)
+
+    if feature == 'surprisal':
+        legend_elements = [Line2D([0],[0], color='w', markeredgecolor='k', marker='x',label='*', markersize=10, linewidth=2),
+                           Line2D([0],[0], color='w', markeredgecolor='k', marker='+', label='N.S.', markersize=10, linewidth=2)]
+        ax.legend(handles=legend_elements, frameon=False, loc='upper right') #'lower left'
+    else:
+        ax.yaxis.set_visible(False)
+        
+    for subject in SUBJECTS:
+        
+        coefs = df_band.loc[(df_band['feature'] == feature)&(df_band['subject']==subject)]
+        
+        for ch_name in coefs['ch_name'].unique():
+            p = coefs.loc[coefs['ch_name']==ch_name, 'pvalue'].values
+            
+            if p > 0.05:
+                size=60
+                alpha=1
+                marker='+'
+                width=1
+                
+            else:
+                size=70
+                width=2
+                alpha=1
+                marker='x'
+                
+            t = np.abs(coefs.loc[coefs['ch_name']==ch_name, 'tvalue'].values)
+            c = coefs.loc[coefs['ch_name']==ch_name, 'coef'].values
+            r = r_base.loc[(r_base['subject']==subject)&(r_base['ch_name']==ch_name),'r_yeo'].values #raw_means.loc[(raw_means['subject']==subject)&(raw_means['ch_name']==ch_name), 'r_mean'].values
+            
+            ax.scatter(r, t, marker=marker, s=size, linewidths=width, color=colordict[c[0]],alpha=alpha)
+
+    ax.set_xscale('log')
+    #ax.set_yscale('log')
+    ax.set_xlabel('Normalized R$^{2}$-value\nof base model')
+    ax.set_ylabel('Absolute t-value')
+    ax.set_title(feature)
+    
+plt.colorbar(sm, cax=axes[-1], label='Coef. (a.u.)', shrink=0.5)
+plt.tight_layout()
+sns.despine()
+
+fig.savefig(f'{FIG_PATH}/{band}-rval-coef-tval-relationship-log-coef-ABSVAL.svg') # log-ABSVAL.svg
 
