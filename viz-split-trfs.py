@@ -60,6 +60,8 @@ df_main = pd.read_csv(f'{RES_PATH}/{band}-rvals-pcoef-electrodes-R2.csv')
 
 # create the figure
 splits = ['bottomup-surprisal', 'topdown-surprisal', 'bottomup-entropy', 'topdown-entropy']
+
+#%% create the figure
 fig,axes = plt.subplots(nrows=len(splits), ncols=5, figsize=(27,len(splits)*7.2), 
                         width_ratios=[1,1,1,1,0.5])
 
@@ -205,4 +207,89 @@ else:
         fig.savefig(f'{FIG_PATH}/{band}-trfs-split-contrast-loc-full-smooth.svg')
     else:
         fig.savefig(f'{FIG_PATH}/{band}-trfs-split-contrast-loc-full.svg')
+
+# %% Correlations between high/low and intact response
+corr_res = {split:{} for split in splits}
+
+for ix,split_type in enumerate(splits):
+    trfs = results[split_type]
+    
+    splitted = split_type.split('-')[0]
+    splitter = split_type.split('-')[1]
+    
+    high_corr = []
+    high_pval = []
+    
+    low_corr = []
+    low_pval = []
+        
+    for ch_data in trfs:
+        
+        ch_name = ch_data['ch_name']
+        subject = ch_data['subject']
+        
+        # check if the coefficients weren't below zero in the main effects (stringent)
+        tvals = df_main.loc[(df_main['subject'] == subject)&(df_main['ch_name'] == ch_name)&(df_main['feature'].isin(split_type.split('-'))), 'tvalue'].values
+        
+        # if any of the t-values is sub-zero, we will skip this electrode
+        if any(tvals < 0):
+            continue
+                        
+        high = ch_data[f'{splitted}-high-{splitter}']
+        low = ch_data[f'{splitted}-low-{splitter}']
+                                
+        dif = ch_data['difference']
+        upper = ch_data['difference_random_upper']
+        lower = ch_data['difference_random_lower']
+        
+        elec = electrode_df.loc[electrode_df['subject']==subject]
+        coord = elec.loc[elec['ch_name'] == ch_name, ['x', 'y', 'z']].values
+        ch_color = elec.loc[elec['ch_name'] == ch_name, ['r', 'g','b']].values
+        
+        sign_mask = np.array([True if (dif[i] >= upper[i]) or (dif[i] <= lower[i]) \
+                              else np.nan for i,_ in enumerate(dif)], dtype=float)
+            
+        if smooth:
+            high = np.apply_along_axis(np.convolve, 0, high, win, 'same')
+            low = np.apply_along_axis(np.convolve, 0, low, win, 'same')
+            dif = np.apply_along_axis(np.convolve, 0, dif, win, 'same')
+            
+        # get the corresponding normal TRF
+        # convert it back into the non-split model type
+        main_fts = SPLIT_MAP[ch_data['model']]
+        main_model_list = [k for k,f in FEATURES.items() if sorted(f) == sorted(main_fts + ['envelope', 'onset', 'wf'])]
+        if len(main_model_list) == 1:
+            main_model = main_model_list[0]
+        else:
+            print('more than one model found')
+            break
+        
+        # load this trf              
+        full_trf = load_trf(subject, band, main_model, is_random=False)
+        
+        # select the channel
+        full_coef = np.squeeze(full_trf[splitted].pick([ch_name])._data)
+        
+        # smooth it
+        if smooth:
+            full_coef = np.apply_along_axis(np.convolve, 0, full_coef, win, 'same')
+                   
+        # now we correlate
+        high_corr.append(scipy.stats.pearsonr(full_coef, high)[0])
+        high_pval.append(scipy.stats.pearsonr(full_coef, high)[1])
+        
+        low_corr.append(scipy.stats.pearsonr(full_coef, low)[0])
+        low_pval.append(scipy.stats.pearsonr(full_coef, low)[1])
+        
+    corr_res[split_type]['high'] = {'statistic': high_corr, 'pvalue': high_pval}
+    corr_res[split_type]['low'] = {'statistic': low_corr, 'pvalue': low_pval}
+                
+    print(split_type)
+    print(f'High correlations - mean: {np.round(np.mean(high_corr), 2)}, std: {np.round(np.std(high_corr),2)}')
+    print(f'Low correlations - mean: {np.round(np.mean(low_corr), 2)}, std: {np.round(np.std(low_corr),2)}')
+    print(f'Difference: {scipy.stats.ttest_rel(high_corr,low_corr)}')
+
+
+
+
 

@@ -157,6 +157,7 @@ for model in df_band['model'].unique():
     
     df_band.loc[df_band['model']==model, 'split_type'] = [split_type]*len(df_band.loc[df_band['model']==model])
 
+#%%
 # create frame
 fig,axes=plt.subplots(ncols=4, figsize=(20,10), width_ratios=[1,1,1,1])
     
@@ -233,6 +234,49 @@ plt.tight_layout()
 
 if save:
     fig.savefig(f'{FIG_PATH}/{band}-rvals-split-electrodes-fsaverage-rgb.svg')
+
+# %% Print the other effects of the significant electrodes
+for split_type in ['bottomup-surprisal', 'topdown-surprisal', \
+                                     'bottomup-entropy', 'topdown-entropy']:
+    print(split_type)
+    n_elec = {ft: [] for ft in ['surprisal', 'entropy', 'bottomup', 'topdown']}
+    for subject in SUBJECTS:                   
+        df_ft = df_band.loc[(df_band['subject'] == subject) & (df_band['split_type'] == split_type)]
+            
+        # get the locations 
+        electrodes = electrode_df.loc[electrode_df['subject'] == subject] #pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/{subject}-fsav-electrode-verts-morph.csv') 
+        
+        # loop over the channels
+        for cix, ch_name in enumerate(df_ft['ch_name'].unique()):
+            
+            # check in the main effects if they were not negative
+            tvals = df_main.loc[(df_main['subject'] == subject)&(df_main['ch_name'] == ch_name)&(df_main['feature'].isin(split_type.split('-'))), 'tvalue'].values
+            
+            # if any of the t-values is sub-zero, we will skip this electrode
+            if any(tvals < 0):
+                continue
+                            
+            coord = electrodes.loc[electrodes['ch_name'] == ch_name, ['x', 'y', 'z']].values # get the one vertex
+            
+            # get value
+            value = df_ft.loc[df_ft['ch_name'] == ch_name, 'percentile'].values
+            pval = df_ft.loc[df_ft['ch_name'] == ch_name, 'pvalue'].values[0]
+            
+            if pval <= 0.05:
+                positive_feats = df_main.loc[(df_main['subject']==subject)&\
+                                             (df_main['ch_name']==ch_name)&\
+                                             (df_main['coef']>=0)&\
+                                             (df_main['pvalue']<=0.05), 'feature'].values
+
+                if len(positive_feats) == 0:
+                    continue
+                else:
+                    for f in positive_feats:
+                        n_elec[f].append(ch_name)
+                        
+    for f_, ch_ in n_elec.items():
+        print(f'{f_}: {len(ch_)} electrodes')
+        
 
 # %% add the split electrodes onto the scatterplot
 df_split = pd.read_csv(f'{RES_PATH}/{band}-rvals-split-electrodes-R2.csv')
