@@ -34,10 +34,10 @@ brain_kwargs = dict(cortex ='gainsboro',
                     units='m')
 
 band = 'nelson-gamma'
-save=True
+save = True
 
 # smoothing
-smooth = False # set to false for Supplementary Figure
+smooth = True # set to false for correlations and Supplementary Figure
 
 # temporal smoothing window with a std of 50 milliseconds
 raw_win = scipy.signal.windows.gaussian(128, std=0.05*128)

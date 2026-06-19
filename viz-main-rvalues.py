@@ -1237,14 +1237,15 @@ for feature in ['surprisal', 'entropy', 'bottomup', 'topdown']:
     
     allr = np.asarray(allr)
     
-    print(feature, 'absolute values and log transformed')
-
     cr = scipy.stats.pearsonr(allc, allr)
     tr = scipy.stats.pearsonr(allt, allr)
-    
+    print(feature, 'total')
     print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue,10)}')
     print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue,10)}') 
 
+print()
+print('split analysis')
+for feature in ['surprisal', 'entropy', 'bottomup', 'topdown']:
     # correlation for negative and positive coefficients
     # negative first
     allc = df_band.loc[(df_band['feature']==feature)&(df_band['coef'] < 0), 'c_yeo'].values
@@ -1264,8 +1265,8 @@ for feature in ['surprisal', 'entropy', 'bottomup', 'topdown']:
     tr = scipy.stats.pearsonr(allt, allr)
     
     print(feature, 'negative coefficients')
-    print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue,10)}')
-    print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue,10)}') 
+    print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue*2,10)}')
+    print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue*2,10)}') 
         
     # positive
     allc = df_band.loc[(df_band['feature']==feature)&(df_band['coef'] > 0), 'c_yeo'].values
@@ -1285,8 +1286,8 @@ for feature in ['surprisal', 'entropy', 'bottomup', 'topdown']:
     tr = scipy.stats.pearsonr(allt, allr)
     
     print(feature, 'positive coefficients')
-    print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue,10)}')
-    print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue,10)}') 
+    print(f'c/r corr: Rho = {np.round(cr.statistic,3)}, p = {np.round(cr.pvalue*2,10)}')
+    print(f't/r corr: Rho = {np.round(tr.statistic,3)}, p = {np.round(tr.pvalue*2,10)}') 
     print()
     
 # %% absolute values

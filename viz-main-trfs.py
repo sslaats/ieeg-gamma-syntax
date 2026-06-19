@@ -31,7 +31,6 @@ smooth = False # do we want to smooth the signal yes/no? Smooths with 50ms windo
 # good settings: peak_window_time = 0.100; prominence = True, number_of_verts = 5, peak_space_s = 0.05, smooth = True
 
 if smooth:
-
     peak_window_time = 0.100 # seconds; size of the window to search for neighboring electrodes peaking
     peak_window = np.round(peak_window_time*128) # samples
     prominence= True
@@ -43,7 +42,7 @@ else: # this takes a long time to run
     peak_window_time = 0.050 # seconds; size of the window to search for neighboring electrodes peaking
     peak_window = np.round(peak_window_time*128) # samples
     prominence= True
-    number_of_verts = 5 # how many neighboring vertices should peak within a 100-ms window?
+    number_of_verts = 10 # how many neighboring vertices should peak within a 50-ms window?
     peak_space_s = 0.03 # seconds
     filter_type = 'gaussian' # or 'gaussian'
 
@@ -70,7 +69,8 @@ electrode_df = pd.read_csv(f'{DATA_PATH}/derivatives/preprocessed/electrodes-loc
 
 # loading all the TRFs etc
 # use the R2-values to extract the time-courses
-fig,axes = plt.subplots(nrows=4, figsize=(6,9),sharex=True,sharey=True)
+fig,axes = plt.subplots(nrows=4, figsize=(6,10),sharex=True,sharey=False)
+
 for ft,ax in zip(feats,axes):
     ax.margins(x=0)
     ax.set_title(ft)
@@ -107,6 +107,7 @@ for subject in SUBJECTS:
         for feature in elecdf['feature'].unique():
             
             ix = feats.index(feature)
+            axes[ix].set_ylabel('coef. (a.u.)')
                         
             if (elecdf.loc[elecdf['feature'] == feature, 'coef'].values > 0)&(elecdf.loc[elecdf['feature'] == feature, 'pvalue'].values <= 0.05):
                     
@@ -133,10 +134,16 @@ for subject in SUBJECTS:
                     feature_trfs[feature].append(ch_trf)
                     feature_trfs_id[feature].append((subject, electrode, loc, ch_trf))
                     
-                    axes[ix].plot(ch_trf.times, ch_trf.data[0,:], color=color, lw=1, alpha=0.4)
-
-                    all_coefs.append(ch_trf.data)
+                    axes[ix].plot(ch_trf.times, ch_trf.data[0,:], color=color, lw=1, alpha=0.5)
                     
+                    all_coefs.append(ch_trf.data)
+
+axes[ix].set_xlabel('time (s)')
+plt.tight_layout()
+sns.despine()    
+fig.savefig(f'{FIG_PATH}/{band}-trfs-simple-smooth{smooth}.svg')
+        
+                 #%%   
 # save the TRFs all together
 if smooth:
     with open(f'{DATA_PATH}/derivatives/preprocessed/{band}-signi-TRFs-{filter_type}.pkl', 'wb') as f:
