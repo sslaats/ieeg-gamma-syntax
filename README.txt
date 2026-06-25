@@ -40,7 +40,7 @@ Analysis steps
 > fit-main.py			[fits the 16 main TRF models]
 > stats-main-rvalues.py		[fits an OLS model to the R2 values to measure feature contributions]
 > viz-main-rvalues.py		[plots of R2 value results, correlations]
-> viz-main-trfs.py		[performs 'clustering', plots of TRF waveform results]
+> viz-main-trfs.py		[performs clustering, plots of TRF waveform results]
 > video-main-trfs.py		[generates video of the TRF waveforms]
 
 ---------------------
