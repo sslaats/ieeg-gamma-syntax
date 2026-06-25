@@ -2,9 +2,9 @@
 To run this analysis, the TRF features may be downloaded from https://osf.io/vf2dg/.
 The stimulus is shared upon request by the authors of the dataset.
 
-===============================================
-Analysis steps: scripts with input and output
-===============================================
+=======================
+Analysis steps
+=======================
 -----------------------
 0. Settings & functions
 -----------------------
