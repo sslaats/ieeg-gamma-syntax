@@ -98,7 +98,7 @@ for smooth in [True, False]:
         # loop over the time-points
         for ix,time in enumerate(times):
             
-            fig,ax=plt.subplots(figsize=(11,10),ncols=2, 
+            fig,ax=plt.subplots(figsize=(13,10),ncols=2, 
                                 gridspec_kw={'width_ratios':[1,0.05]})
             
             # now we loop over the sensors
