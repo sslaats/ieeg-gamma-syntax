@@ -84,7 +84,8 @@ for subject in SUBJECTS:
     n_skipped += skipped_coords.shape[0]
         
 # viz it
-brain.show_view(row=1, elevation=130)
+brain.show_view(distance=0.35)
+brain.show_view(col=1, elevation=130, distance=0.32)
 img = brain.screenshot()
 brain.close()
 
@@ -269,7 +270,8 @@ for ix, model in enumerate(['main_null', 'main_distributional_topdown_bottomup',
              
                      
     # viz it
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(distance=0.35)
+    brain.show_view(row=1, elevation=130,distance=0.33)
     img = brain.screenshot()
     brain.close()
          
@@ -280,7 +282,7 @@ for ix, model in enumerate(['main_null', 'main_distributional_topdown_bottomup',
 # plot colorbar
 plt.colorbar(sm, cax=ax[2], label='R$^{2}$-value', shrink=0.5)
 plt.colorbar(difsm, cax=ax[-1], label=r'$\Delta$R$^{2}$-value', shrink=0.5)
-       
+     
 #plt.tight_layout()
 if save:
     fig.savefig(f'{FIG_PATH}/{band}-rvals-raw-electrodes.svg')
@@ -311,6 +313,7 @@ colors = sm.to_rgba(values_for_cmap)
 # create a proper mapping
 colordict = {t:color for t,color in zip(values_for_cmap,colors)}
 
+#%%
 # 2a. By-subject plots.
 for subject in SUBJECTS:
     
@@ -360,7 +363,8 @@ for subject in SUBJECTS:
                            coords_as_verts=False)
                       
         # viz it
-        brain.show_view(row=1, elevation=130)
+        brain.show_view(distance=0.35)
+        brain.show_view(row=1, elevation=130,distance=0.33)
         img = brain.screenshot()
         brain.close()
           
@@ -428,7 +432,8 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
                            )
                     
     # viz it
-    fsavbrain.show_view(row=1, elevation=130)
+    fsavbrain.show_view(distance=0.35)
+    fsavbrain.show_view(row=1, elevation=130,distance=0.33)
     img = fsavbrain.screenshot()
     fsavbrain.close()
     
@@ -471,7 +476,6 @@ colors = sm.to_rgba(values_for_cmap)
 
 # create a proper mapping
 colordict = {t:color for t,color in zip(values_for_cmap,colors)}
-
 
 fig,ax=plt.subplots(ncols=5, figsize=(20,10), width_ratios=[1,1,1,1,0.07])
 for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
@@ -532,7 +536,8 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
                            )
                     
     # viz it
-    fsavbrain.show_view(row=1, elevation=130)
+    fsavbrain.show_view(distance=0.35)
+    fsavbrain.show_view(row=1, elevation=130,distance=0.33)
     img = fsavbrain.screenshot()
     fsavbrain.close()
     
@@ -632,7 +637,8 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
              
                      
     # viz it
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(distance=0.35)
+    brain.show_view(row=1, elevation=130,distance=0.33)
     img = brain.screenshot()
     brain.close()
          
@@ -640,7 +646,7 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
     ax[ix].set_axis_off()
     ax[ix].set_title(f'{feature}')
 
-plt.suptitle('Null plus feature versus Null (raw values)')
+plt.suptitle('Base plus feature - Base (raw values)')
 # plot colorbar
 plt.colorbar(difsm, cax=ax[-1], label=r'$\Delta$R$^{2}$-value', shrink=0.5)
 plt.tight_layout()
@@ -718,7 +724,8 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
              
                      
     # viz it
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(distance=0.35)
+    brain.show_view(row=1, elevation=130,distance=0.33)
     img = brain.screenshot()
     brain.close()
          
@@ -726,7 +733,7 @@ for ix, feature in enumerate(['surprisal', 'entropy', 'bottomup', 'topdown']):
     ax[ix].set_axis_off()
     ax[ix].set_title(f'{feature}')
 
-plt.suptitle('Full versus Full minus feature (raw values)')
+plt.suptitle('Full - Full minus feature (raw values)')
 # plot colorbar
 plt.colorbar(difsm, cax=ax[-1], label=r'$\Delta$R$^{2}$-value', shrink=0.5)
 plt.tight_layout()
@@ -782,9 +789,10 @@ for channel in df_band['unique_ch_id'].unique():
     fts = ch_data.loc[(ch_data['coef'] >= 0)&(ch_data['pvalue'] <= 0.05), 'feature'].values
     combi_channels[tuple(sorted(fts))].append(channel)
     
-fig, axes = plt.subplots(ncols=4,nrows=4, figsize=(20,35))
+labels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P']
+fig, axes = plt.subplots(ncols=4,nrows=4, figsize=(20,30))
 
-for combi,ax in zip(combis, axes.flat):
+for combi,ax,lab in zip(combis, axes.flat, labels):
     
     brain = mne.viz.Brain('fsaverage',
                             "lh",
@@ -813,12 +821,13 @@ for combi,ax in zip(combis, axes.flat):
         
     # viz it
     brain.show_view(distance=0.3)
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(row=1, elevation=130, distance=0.28)
     
     img = brain.screenshot()
     brain.close()
         
     ax.imshow(img)
+    ax.text(x=-350, y=-300, s=lab,fontsize='large', fontweight='bold') # 
     ax.set_axis_off()
     
     if len(combi) == 0:
@@ -882,7 +891,7 @@ for combitype,title,ax in zip([synt_combis, stat_combis, syntstat],
                  
     # viz it
     brain.show_view(distance=0.3)
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(row=1, elevation=130, distance=0.28)
     
     img = brain.screenshot()
     brain.close()
@@ -891,13 +900,37 @@ for combitype,title,ax in zip([synt_combis, stat_combis, syntstat],
     ax.set_axis_off()
     ax.set_title(f'{title}\n(N = {nchan})')
     
+plt.tight_layout()
 fig.savefig(f'{FIG_PATH}/{band}-rvals-syntax-probability.svg')
-     
+
 # %% correlations between coefficients of all features
-# first we yeo-transform because the data a
+# yeo-johnson transform
 all_coefs = df_band.pivot(columns='feature', values='coef', index=['subject', 'ch_name'])
 all_coefs_yeo = pd.concat([pd.Series(scipy.stats.yeojohnson(all_coefs[ft].values)[0], name=ft) for ft in all_coefs.columns.values],axis=1)
 
+figi,axi=plt.subplots(ncols=4,sharex=True,sharey=True, figsize=(20,7.5))
+for ax,ft in zip(axi, all_coefs.columns.values):
+    
+    ax.hist(all_coefs[ft].values, bins=np.linspace(-0.004, 0.01, 30), alpha=0.5)
+    ax.hist(all_coefs_yeo[ft].values, bins=np.linspace(-0.004, 0.01, 30), alpha=0.5)
+    
+    nr_of_zeros = sum(all_coefs[ft].values == 0)
+    yeo_zeros = sum(all_coefs_yeo[ft].values == 0)
+    
+    if (nr_of_zeros == 0)&(yeo_zeros == 0):
+        ax.set_title(f'{ft}\nNzero={nr_of_zeros}')
+    else:
+        ax.set_title(f'{ft}\nNzero={nr_of_zeros}/{yeo_zeros}')
+    ax.set_xlabel('Coefficient')
+    ax.set_ylabel('Count')
+    
+    
+ax.legend(['raw coefs', 'yeo-transformed coefs'],loc='upper left', frameon=False)
+plt.tight_layout()
+sns.despine()
+figi.savefig(f'{FIG_PATH}/{band}-coef-yeo-hist.svg')
+
+#%% correlations
 def get_corr_pvalue(x,y):
     return scipy.stats.pearsonr(x,y)[1]
 

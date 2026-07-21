@@ -43,7 +43,7 @@ brain_kwargs=dict(cortex='gainsboro',
 # %% both for smoothed and unsmoothed data
 plt.rcParams['font.size'] = 22
 
-for smooth in [True, False]:
+for smooth in [True, False]: # False
     
     if smooth:
         with open(f'{DATA_PATH}/derivatives/preprocessed/{band}-signi-TRFs-{filter_type}.pkl', 'rb') as f:
@@ -98,7 +98,7 @@ for smooth in [True, False]:
         # loop over the time-points
         for ix,time in enumerate(times):
             
-            fig,ax=plt.subplots(figsize=(13,10),ncols=2, 
+            fig,ax=plt.subplots(figsize=(15,10),ncols=2, 
                                 gridspec_kw={'width_ratios':[1,0.05]})
             
             # now we loop over the sensors
@@ -113,7 +113,8 @@ for smooth in [True, False]:
             ax[0].set_title(f't = {int(np.round(time*1000))} ms')
             ax[0].set_axis_off()
             cbar = plt.colorbar(sm, cax=ax[1],shrink=0.5, label='coef. (a.u.)')
-
+            
+            plt.tight_layout() 
             canvas = FigureCanvasAgg(fig)
             canvas.draw()
             mat = np.array(canvas.buffer_rgba())
@@ -133,9 +134,9 @@ for smooth in [True, False]:
         
         # save the frames as a video
         if smooth:
-            io.mimsave(f'{FIG_PATH}/{band}-{feature}-trf-smooth.mp4', frames, format='mp4', fps=14)
+            io.mimsave(f'{FIG_PATH}/{band}-{feature}-trf-smooth.mp4', frames, format='mp4', fps=7)
         else:
-            io.mimsave(f'{FIG_PATH}/{band}-{feature}-trf.mp4', frames, format='mp4', fps=14)
+            io.mimsave(f'{FIG_PATH}/{band}-{feature}-trf.mp4', frames, format='mp4', fps=7)
         
     
     

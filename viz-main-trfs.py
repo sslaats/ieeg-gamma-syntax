@@ -27,7 +27,7 @@ import matplotlib.pyplot as plt
 #%% settings
 feats = ['surprisal', 'entropy', 'bottomup', 'topdown']
 band = 'nelson-gamma'
-smooth = False # do we want to smooth the signal yes/no? Smooths with 50ms window; Fig 6, otherwise S5
+smooth = True # do we want to smooth the signal yes/no? Smooths with 50ms window; Fig 6, otherwise S5
 # good settings: peak_window_time = 0.100; prominence = True, number_of_verts = 5, peak_space_s = 0.05, smooth = True
 
 if smooth:
@@ -143,7 +143,7 @@ plt.tight_layout()
 sns.despine()    
 fig.savefig(f'{FIG_PATH}/{band}-trfs-simple-smooth{smooth}.svg')
         
-                 #%%   
+#%%   
 # save the TRFs all together
 if smooth:
     with open(f'{DATA_PATH}/derivatives/preprocessed/{band}-signi-TRFs-{filter_type}.pkl', 'wb') as f:
@@ -488,7 +488,8 @@ for ft in reversed(feats):
                  
     modax.set_title(ft)
     modfig.savefig(f'{FIG_PATH}/{band}-{ft}-TRF-win{peak_window_time*1000}-nverts{number_of_verts}-smooth{smooth}-prom{prominence}-MODULATION.svg')
-   
+   #%%
+for ft in reversed(feats): 
     # now I am plotting super small colorbar and a little brain with the sensors for each feature
     # separately because of the lines pointing at the brains
     extra_fig, extra_ax = plt.subplots(nrows=2, figsize=(3,10), gridspec_kw={'height_ratios':[0.4,1]})
@@ -523,7 +524,8 @@ for ft in reversed(feats):
                        coords_as_verts=False)
         
     # make sure we see ventrotemporal cortex
-    brain.show_view(row=1,elevation=130) 
+    brain.show_view(distance=0.35)
+    brain.show_view(row=1, elevation=130, distance=0.33)
     img = brain.screenshot()
     extra_ax[1].imshow(img)
     extra_ax[1].set_axis_off()

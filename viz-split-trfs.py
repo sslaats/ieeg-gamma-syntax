@@ -37,7 +37,7 @@ band = 'nelson-gamma'
 save = True
 
 # smoothing
-smooth = True # set to false for correlations and Supplementary Figure
+smooth = False # set to false for correlations and Supplementary Figure
 
 # temporal smoothing window with a std of 50 milliseconds
 raw_win = scipy.signal.windows.gaussian(128, std=0.05*128)
@@ -186,7 +186,8 @@ for ix,split_type in enumerate(splits):
                        color=ch_color, alpha=1,
                        scale_factor=1, coords_as_verts=False)
 
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(distance=0.35)
+    brain.show_view(row=1, elevation=130,distance=0.33)
     img=brain.screenshot()
     brain.close()
     

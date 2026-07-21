@@ -126,7 +126,9 @@ for ax, split_type in zip(axes, ['bottomup-surprisal', 'topdown-surprisal', \
         
             used_verts.append(coord)
             
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(distance=0.35)
+    brain.show_view(row=1, elevation=130,distance=0.33)
+    
     img=brain.screenshot()
     brain.close()
     
@@ -220,7 +222,8 @@ for ax, split_type in zip(axes,  ['bottomup-surprisal', 'topdown-surprisal', \
         
             used_verts.append(coord)
             
-    brain.show_view(row=1, elevation=130)
+    brain.show_view(distance=0.35)
+    brain.show_view(row=1, elevation=130,distance=0.33)
     img=brain.screenshot()
     brain.close()
     
