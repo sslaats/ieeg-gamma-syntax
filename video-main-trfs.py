@@ -136,7 +136,7 @@ for smooth in [True, False]: # False
         if smooth:
             io.mimsave(f'{FIG_PATH}/{band}-{feature}-trf-smooth.mp4', frames, format='mp4', fps=7)
         else:
-            io.mimsave(f'{FIG_PATH}/{band}-{feature}-trf.mp4', frames, format='mp4', fps=7)
+            io.mimsave(f'{FIG_PATH}/{band}-{feature}-trf-raw.mp4', frames, format='mp4', fps=7)
         
     
     
